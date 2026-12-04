@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState, useCallback } from 'react';
 import type { PlaybackCheckpoint, PlaybackCommand, QueueItem } from '@partytube/shared-types';
-import { Play, Pause, SkipForward, Volume2, VolumeX, Maximize2, Music } from 'lucide-react';
+import { SkipForward, Music } from 'lucide-react';
 import { KaraokeLyrics } from './KaraokeLyrics';
 import { AudioVisualizer } from './AudioVisualizer';
 import { formatDuration } from '@/lib/utils';
@@ -14,6 +14,10 @@ declare global {
     YT: any;
     onYouTubeIframeAPIReady: () => void;
   }
+}
+
+export interface HostPlayerHandle {
+  toggleFullscreen: () => void;
 }
 
 interface HostPlayerProps {
@@ -32,7 +36,7 @@ interface HostPlayerProps {
   roomCode: string;
 }
 
-export const HostPlayer: React.FC<HostPlayerProps> = ({
+export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   currentTrack,
   nextSinger,
   karaoke,
@@ -46,7 +50,7 @@ export const HostPlayer: React.FC<HostPlayerProps> = ({
   onPlaybackState,
   seekRequest,
   roomCode,
-}) => {
+}, ref) => {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const initialCheckpoint = useRef(initialPlayback);
@@ -55,12 +59,10 @@ export const HostPlayer: React.FC<HostPlayerProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [resumeAt, setResumeAt] = useState<number | null>(null);
-  const [isMuted, setIsMuted] = useState(false);
-  const [volume, setVolume] = useState(80);
   const [isApiReady, setIsApiReady] = useState(false);
   const [isPlayerReady, setIsPlayerReady] = useState(false);
   const loadedTrackId = useRef<string | null>(null);
-  const playback = useRef({ currentTrack, onEnded, onSkip, onError, onPlaybackState, onTimeUpdate, isPlaying, volume, t });
+  const playback = useRef({ currentTrack, onEnded, onSkip, onError, onPlaybackState, onTimeUpdate, isPlaying, t });
   const trackId = currentTrack?.id;
   const videoId = currentTrack?.videoId;
   const trackDuration = currentTrack?.durationSeconds ?? 0;
@@ -71,8 +73,8 @@ export const HostPlayer: React.FC<HostPlayerProps> = ({
   }, [initialPlayback]);
 
   useEffect(() => {
-    playback.current = { currentTrack, onEnded, onSkip, onError, onPlaybackState, onTimeUpdate, isPlaying, volume, t };
-  }, [currentTrack, onEnded, onSkip, onError, onPlaybackState, onTimeUpdate, isPlaying, volume, t]);
+    playback.current = { currentTrack, onEnded, onSkip, onError, onPlaybackState, onTimeUpdate, isPlaying, t };
+  }, [currentTrack, onEnded, onSkip, onError, onPlaybackState, onTimeUpdate, isPlaying, t]);
 
   const checkpointKey = `partytube_playback_${roomCode}`;
   const savePosition = useCallback((id: string | null, time: number) => {
@@ -87,9 +89,6 @@ export const HostPlayer: React.FC<HostPlayerProps> = ({
   // Playback timeline states
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [duration, setDuration] = useState<number>(0);
-  const [isScrubbing, setIsScrubbing] = useState(false);
-  const [scrubValue, setScrubValue] = useState<number | null>(null);
-  const pendingScrub = useRef<number | null>(null);
 
   // Controls visibility & auto-hide (after 3s of mouse inactivity)
   const [showControls, setShowControls] = useState(true);
@@ -100,12 +99,18 @@ export const HostPlayer: React.FC<HostPlayerProps> = ({
     if (controlsTimeoutRef.current) {
       clearTimeout(controlsTimeoutRef.current);
     }
-    if (isPlaying && !isScrubbing) {
+    if (isPlaying) {
       controlsTimeoutRef.current = setTimeout(() => {
         setShowControls(false);
       }, 3000);
     }
-  }, [isPlaying, isScrubbing]);
+  }, [isPlaying]);
+
+  useEffect(() => {
+    if (trackId) {
+      resetControlsTimer();
+    }
+  }, [trackId, resetControlsTimer]);
 
   useEffect(() => {
     if (!isPlaying) {
@@ -159,7 +164,7 @@ export const HostPlayer: React.FC<HostPlayerProps> = ({
 
   // Periodic time polling while playing
   useEffect(() => {
-    if (!isPlaying || isScrubbing) return;
+    if (!isPlaying) return;
 
     const interval = setInterval(() => {
       if (playerRef.current && playerRef.current.getCurrentTime) {
@@ -175,7 +180,7 @@ export const HostPlayer: React.FC<HostPlayerProps> = ({
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [isPlaying, isScrubbing, trackDuration, onTimeUpdate, savePosition]);
+  }, [isPlaying, trackDuration, onTimeUpdate, savePosition]);
 
   // YouTube Player Initialization
   useEffect(() => {
@@ -190,9 +195,6 @@ export const HostPlayer: React.FC<HostPlayerProps> = ({
       setResumeAt(null);
       setCurrentTime(0);
       setDuration(0);
-      pendingScrub.current = null;
-      setScrubValue(null);
-      setIsScrubbing(false);
       return;
     }
 
@@ -204,7 +206,9 @@ export const HostPlayer: React.FC<HostPlayerProps> = ({
         videoId,
         playerVars: {
           autoplay: 0,
-          controls: 0,
+          controls: 1,
+          fs: 1,
+          playsinline: 1,
           modestbranding: 1,
           rel: 0,
           showinfo: 0,
@@ -215,8 +219,9 @@ export const HostPlayer: React.FC<HostPlayerProps> = ({
         events: {
           onReady: (event: any) => {
             if (playerRef.current !== event.target) return;
+            const iframe = event.target.getIframe?.();
+            iframe?.setAttribute?.('allowfullscreen', '');
             const latest = playback.current;
-            event.target.setVolume(latest.volume);
             setIsPlayerReady(true);
             if (!latest.currentTrack || latest.currentTrack.id !== loadedTrackId.current) return;
             const checkpoint = initialCheckpoint.current;
@@ -292,9 +297,6 @@ export const HostPlayer: React.FC<HostPlayerProps> = ({
         setAutoplayBlocked(false);
         setCurrentTime(0);
         setDuration(playback.current.currentTrack?.durationSeconds ?? 0);
-        pendingScrub.current = null;
-        setScrubValue(null);
-        setIsScrubbing(false);
       } catch (err) {
         console.error('Error loading video by ID:', err);
       }
@@ -328,91 +330,44 @@ export const HostPlayer: React.FC<HostPlayerProps> = ({
     }
   }, [isPlayerReady, playbackCommand]);
 
-  const togglePlayPause = () => {
-    if (!playerRef.current) return;
-    if (isPlaying) {
-      playerRef.current.pauseVideo();
-      setIsPlaying(false);
+  const toggleFullscreen = useCallback(() => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.().catch(() => {});
+      return;
+    }
+    const iframe = playerRef.current?.getIframe?.() as
+      | (HTMLIFrameElement & { webkitRequestFullscreen?: () => Promise<void> | void })
+      | undefined;
+    const target = (iframe ?? containerRef.current) as
+      | (HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void })
+      | null;
+    if (!target) return;
+    if (typeof target.requestFullscreen === 'function') {
+      void target.requestFullscreen().catch(() => {});
     } else {
-      playerRef.current.playVideo();
-      setIsPlaying(true);
+      target.webkitRequestFullscreen?.();
     }
-  };
+  }, []);
 
-  const toggleMute = () => {
-    if (!playerRef.current) return;
-    if (isMuted) {
-      playerRef.current.unMute();
-      setIsMuted(false);
-    } else {
-      playerRef.current.mute();
-      setIsMuted(true);
-    }
-  };
-
-  const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const newVol = parseInt(e.target.value, 10);
-    setVolume(newVol);
-    if (playerRef.current) {
-      playerRef.current.setVolume(newVol);
-      if (newVol > 0 && isMuted) {
-        playerRef.current.unMute();
-        setIsMuted(false);
-      }
-    }
-  };
-
-  const toggleFullscreen = () => {
-    if (!containerRef.current) return;
-    if (!document.fullscreenElement) {
-      containerRef.current.requestFullscreen?.();
-    } else {
-      document.exitFullscreen?.();
-    }
-  };
-
-  // Scrubber Handlers (Seeking)
-  const handleScrubChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = parseInt(e.target.value, 10);
-    pendingScrub.current = val;
-    setIsScrubbing(true);
-    setScrubValue(val);
-  };
-
-  const handleScrubCommit = () => {
-    const time = pendingScrub.current;
-    pendingScrub.current = null;
-    if (time !== null && playerRef.current?.seekTo) {
-      playerRef.current.seekTo(time, true);
-      setCurrentTime(time);
-      savePosition(loadedTrackId.current, time);
-      onTimeUpdate?.(time, duration, true, isPlaying);
-    }
-    setScrubValue(null);
-    setIsScrubbing(false);
-  };
-
-  const currentDisplayTime = scrubValue ?? currentTime;
-  const progressPercent = duration > 0 ? (currentDisplayTime / duration) * 100 : 0;
+  useImperativeHandle(ref, () => ({ toggleFullscreen }), [toggleFullscreen]);
 
   return (
     <div ref={containerRef} className="min-w-0 fullscreen:flex fullscreen:flex-col fullscreen:justify-center fullscreen:bg-black">
       <div
         onMouseMove={resetControlsTimer}
         onFocusCapture={resetControlsTimer}
-        onClick={resetControlsTimer}
         onTouchStart={resetControlsTimer}
         onMouseLeave={() => {
-          if (isPlaying && !isScrubbing) {
+          if (isPlaying) {
             setShowControls(false);
           }
         }}
-        className={`relative flex flex-col w-full aspect-video max-h-[70vh] bg-black rounded-2xl overflow-hidden border border-party-glowBorder shadow-xl group transition-all duration-300 ${
-          !showControls && isPlaying ? 'cursor-none' : 'cursor-default'
-        }`}
+        className={`relative flex flex-col w-full aspect-video ${
+          displayMode ? 'max-h-[calc(100dvh-5rem)]' : 'max-h-[70vh]'
+        } fullscreen:max-h-none fullscreen:h-screen fullscreen:rounded-none fullscreen:border-0 bg-black rounded-2xl overflow-hidden border border-party-glowBorder shadow-xl group transition-all duration-300`}
       >
         <div className="w-full h-full relative">
-          <div className="w-full h-full pointer-events-none">
+          <div className="w-full h-full">
             <div id="youtube-player-iframe" ref={playerMount} className="w-full h-full" />
           </div>
 
@@ -463,8 +418,8 @@ export const HostPlayer: React.FC<HostPlayerProps> = ({
 
         {currentTrack && (
           <div
-            className={`absolute top-0 inset-x-0 p-4 sm:p-5 bg-gradient-to-b from-black/85 via-black/40 to-transparent flex items-start justify-between z-10 transition-opacity duration-300 ${
-              showControls ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+            className={`absolute top-0 inset-x-0 p-4 sm:p-5 bg-gradient-to-b from-black/85 via-black/40 to-transparent flex items-start justify-between gap-3 z-10 pointer-events-none transition-opacity duration-300 ${
+              showControls ? 'opacity-100' : 'opacity-0'
             }`}
           >
             <div className="flex items-center gap-3">
@@ -487,101 +442,19 @@ export const HostPlayer: React.FC<HostPlayerProps> = ({
                 )}
               </div>
             </div>
-          </div>
-        )}
 
-        {currentTrack && (
-          <div
-            className={`absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/95 via-black/70 to-transparent p-4 flex flex-col gap-2 z-10 transition-opacity duration-300 ${
-              showControls ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
-            }`}
-          >
-            {/* YouTube-style Timeline Scrubber Bar */}
-            <div className="flex items-center gap-3 w-full">
-              <span className="text-[11px] font-mono font-medium text-gray-300 min-w-[32px]">
-                {formatDuration(currentDisplayTime)}
-              </span>
-
-              <div className="relative flex-1 flex items-center group/scrubber cursor-pointer">
-                {/* Visual Track */}
-                <div className="w-full h-1.5 group-hover/scrubber:h-2 bg-gray-700/70 rounded-full overflow-hidden transition-all relative">
-                  <div
-                    className="h-full bg-gradient-to-r from-party-neonPurple to-party-neonPink rounded-full transition-all"
-                    style={{ width: `${Math.min(100, Math.max(0, progressPercent))}%` }}
-                  />
-                </div>
-
-                {/* Native Range Input for Smooth Drag & Click Seeking */}
-                <input
-                  type="range"
-                  min={0}
-                  max={duration || 100}
-                  value={currentDisplayTime}
-                  onChange={handleScrubChange}
-                  onPointerUp={handleScrubCommit}
-                  onPointerCancel={() => {
-                    pendingScrub.current = null;
-                    setScrubValue(null);
-                    setIsScrubbing(false);
-                  }}
-                  onKeyUp={handleScrubCommit}
-                  onBlur={handleScrubCommit}
-                  aria-label={t('playbackPosition')}
-                  className="absolute inset-0 w-full opacity-0 cursor-pointer"
-                />
-              </div>
-
-              <span className="text-[11px] font-mono font-medium text-gray-400 min-w-[32px]">
-                {formatDuration(duration)}
-              </span>
-            </div>
-
-            {/* Player Bottom Controls */}
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <button
-                  onClick={togglePlayPause}
-                  className="p-2.5 rounded-full bg-party-neonPurple text-white hover:bg-purple-600 active:scale-95 transition-all shadow-md shadow-party-neonPurple/30"
-                  title={isPlaying ? 'Pause' : 'Play'}
-                >
-                  {isPlaying ? <Pause className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 fill-current ml-0.5" />}
-                </button>
-
-                {onSkip && (
-                  <button
-                    onClick={onSkip}
-                    className="p-2 rounded-full bg-party-cardHover hover:bg-gray-700 text-gray-200 hover:text-white border border-party-glowBorder transition-colors"
-                    title="Skip Track"
-                  >
-                    <SkipForward className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-
-              <div className="flex items-center gap-3.5">
-                <div className="flex items-center gap-2">
-                  <button onClick={toggleMute} className="text-gray-300 hover:text-white transition">
-                    {isMuted || volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-                  </button>
-                  <input
-                    type="range"
-                    min="0"
-                    max="100"
-                    value={isMuted ? 0 : volume}
-                    onChange={handleVolumeChange}
-                    className="w-20 sm:w-24 accent-party-neonPurple cursor-pointer h-1.5 bg-gray-700 rounded-lg"
-                  />
-                </div>
-
-                {!displayMode && (
-                  <button onClick={toggleFullscreen}
-                    className="p-1.5 text-gray-300 hover:text-white rounded-lg hover:bg-party-cardHover transition"
-                    title="Fullscreen">
-                    <Maximize2 className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-            </div>
+            {onSkip && (
+              <button
+                type="button"
+                onClick={onSkip}
+                className={`p-2 rounded-full bg-party-cardHover/90 hover:bg-gray-700 text-gray-200 hover:text-white border border-party-glowBorder transition-colors ${
+                  showControls ? 'pointer-events-auto' : 'pointer-events-none'
+                }`}
+                title="Skip Track"
+              >
+                <SkipForward className="h-4 w-4" />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -592,4 +465,6 @@ export const HostPlayer: React.FC<HostPlayerProps> = ({
       )}
     </div>
   );
-};
+});
+
+HostPlayer.displayName = 'HostPlayer';
