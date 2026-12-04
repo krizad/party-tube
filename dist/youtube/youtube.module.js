@@ -9,6 +9,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.YoutubeModule = void 0;
 const common_1 = require("@nestjs/common");
 const youtube_service_1 = require("./youtube.service");
+const lyrics_service_1 = require("./lyrics.service");
 const youtube_controller_1 = require("./youtube.controller");
 let YoutubeModule = class YoutubeModule {
 };
@@ -16,7 +17,7 @@ exports.YoutubeModule = YoutubeModule;
 exports.YoutubeModule = YoutubeModule = __decorate([
     (0, common_1.Module)({
         controllers: [youtube_controller_1.YoutubeController],
-        providers: [youtube_service_1.YoutubeService],
+        providers: [youtube_service_1.YoutubeService, lyrics_service_1.LyricsService],
         exports: [youtube_service_1.YoutubeService],
     })
 ], YoutubeModule);

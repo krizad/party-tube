@@ -28,9 +28,6 @@ let YoutubeService = YoutubeService_1 = class YoutubeService {
             ttl: 1000 * 60 * 30,
         });
     }
-    async onModuleInit() {
-        await this.getInnertubeClient();
-    }
     async getInnertubeClient() {
         if (this.innertube)
             return this.innertube;
@@ -49,43 +46,52 @@ let YoutubeService = YoutubeService_1 = class YoutubeService {
             throw err;
         }
     }
-    isYoutubeUrl(input) {
+    parseYoutubeUrl(input) {
         const trimmed = input.trim();
-        return (trimmed.includes('youtube.com/watch') ||
-            trimmed.includes('youtu.be/') ||
-            trimmed.includes('youtube.com/shorts/') ||
-            trimmed.includes('music.youtube.com/watch') ||
-            trimmed.includes('youtube.com/playlist'));
+        try {
+            const url = new URL(/^[a-z]+:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+            if (url.protocol !== 'https:' && url.protocol !== 'http:')
+                return null;
+            const supportedHosts = ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be'];
+            return supportedHosts.includes(url.hostname) ? url : null;
+        }
+        catch {
+            return null;
+        }
+    }
+    isYoutubeUrl(input) {
+        return this.parseYoutubeUrl(input) !== null;
     }
     extractPlaylistId(input) {
-        const match = input.match(/[?&]list=([a-zA-Z0-9_-]+)/);
-        return match ? match[1] : null;
+        const id = this.parseYoutubeUrl(input)?.searchParams.get('list');
+        return id && /^[\w-]+$/.test(id) ? id : null;
     }
     extractVideoId(input) {
         const trimmed = input.trim();
-        const shortMatch = trimmed.match(/youtu\.be\/([a-zA-Z0-9_-]{11})/);
-        if (shortMatch)
-            return shortMatch[1];
-        const watchMatch = trimmed.match(/[?&]v=([a-zA-Z0-9_-]{11})/);
-        if (watchMatch)
-            return watchMatch[1];
-        const shortsMatch = trimmed.match(/youtube\.com\/shorts\/([a-zA-Z0-9_-]{11})/);
-        if (shortsMatch)
-            return shortsMatch[1];
-        if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) {
+        if (/^[\w-]{11}$/.test(trimmed))
             return trimmed;
-        }
-        return null;
+        const url = this.parseYoutubeUrl(trimmed);
+        if (!url)
+            return null;
+        const segments = url.pathname.split('/').filter(Boolean);
+        const id = url.hostname === 'youtu.be' && segments.length === 1 ? segments[0]
+            : url.pathname === '/watch' ? url.searchParams.get('v')
+                : segments.length === 2 && ['shorts', 'live', 'embed'].includes(segments[0]) ? segments[1]
+                    : null;
+        return id && /^[\w-]{11}$/.test(id) ? id : null;
     }
     parseDurationToSeconds(duration) {
         if (typeof duration === 'number') {
-            return Math.floor(duration);
+            return Number.isFinite(duration) && duration >= 0 ? Math.floor(duration) : 0;
         }
         if (!duration || typeof duration !== 'string') {
             return 0;
         }
-        const parts = duration.split(':').map((p) => parseInt(p, 10));
-        if (parts.some((p) => isNaN(p)))
+        const text = duration.trim();
+        if (!/^\d+(?::\d{2}){0,2}$/.test(text))
+            return 0;
+        const parts = text.split(':').map(Number);
+        if (parts.slice(1).some((part) => part >= 60))
             return 0;
         if (parts.length === 3) {
             return parts[0] * 3600 + parts[1] * 60 + parts[2];
@@ -126,8 +132,8 @@ let YoutubeService = YoutubeService_1 = class YoutubeService {
                 title: `YouTube Video (${videoId})`,
                 thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
                 channelTitle: 'YouTube',
-                duration: '3:30',
-                durationSeconds: 210,
+                duration: '0:00',
+                durationSeconds: 0,
                 url: `https://www.youtube.com/watch?v=${videoId}`,
             };
             return [fallbackItem];
@@ -138,12 +144,13 @@ let YoutubeService = YoutubeService_1 = class YoutubeService {
         if (!trimmedQuery) {
             return { query: '', results: [], cached: false };
         }
-        if (this.isYoutubeUrl(trimmedQuery) || /^[a-zA-Z0-9_-]{11}$/.test(trimmedQuery)) {
-            const videoId = this.extractVideoId(trimmedQuery);
-            if (videoId) {
-                const results = await this.resolveVideoById(videoId);
-                return { query: trimmedQuery, results, cached: false };
-            }
+        const videoId = this.extractVideoId(trimmedQuery);
+        if (videoId) {
+            const results = await this.resolveVideoById(videoId);
+            return { query: trimmedQuery, results, cached: false };
+        }
+        if (this.isYoutubeUrl(trimmedQuery)) {
+            throw new common_1.BadRequestException('Paste a link to an individual YouTube video');
         }
         const cacheKey = `search:${trimmedQuery.toLowerCase()}`;
         const cached = this.cache.get(cacheKey);
@@ -181,7 +188,7 @@ let YoutubeService = YoutubeService_1 = class YoutubeService {
         }
         catch (err) {
             this.logger.error(`YouTube search error for "${trimmedQuery}": ${err.message}`);
-            return { query: trimmedQuery, results: [], cached: false };
+            throw new common_1.ServiceUnavailableException('YouTube search is temporarily unavailable');
         }
     }
     async fetchGoogleSuggestions(query) {
@@ -189,7 +196,13 @@ let YoutubeService = YoutubeService_1 = class YoutubeService {
         const url = `https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&hl=th&gl=th&ds=yt&oe=utf-8&ie=utf-8&q=${q}`;
         return new Promise((resolve) => {
             https
-                .get(url, (res) => {
+                .get(url, { signal: AbortSignal.timeout(2500) }, (res) => {
+                if (res.statusCode !== 200) {
+                    res.resume();
+                    resolve([]);
+                    return;
+                }
+                res.on('error', () => resolve([]));
                 const chunks = [];
                 res.on('data', (c) => chunks.push(c));
                 res.on('end', () => {
@@ -198,7 +211,7 @@ let YoutubeService = YoutubeService_1 = class YoutubeService {
                         const match = raw.match(/window\.google\.ac\.h\((.*)\)/);
                         if (match && match[1]) {
                             const parsed = JSON.parse(match[1]);
-                            const items = (parsed[1] || []).map((row) => row[0]).filter(Boolean);
+                            const items = (parsed[1] || []).map((row) => Array.isArray(row) ? row[0] : undefined).filter((item) => typeof item === 'string' && item.trim());
                             resolve(items);
                         }
                         else {
@@ -290,8 +303,8 @@ let YoutubeService = YoutubeService_1 = class YoutubeService {
                         title,
                         thumbnailUrl: thumb,
                         channelTitle: channel,
-                        duration: '3:30',
-                        durationSeconds: 210,
+                        duration: '0:00',
+                        durationSeconds: 0,
                         url: `https://www.youtube.com/watch?v=${id}`,
                     });
                 }

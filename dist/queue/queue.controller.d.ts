@@ -16,6 +16,7 @@ export declare class QueueController {
         channelTitle: string;
         durationSeconds: number;
         addedBy: string;
+        singer: string | null;
         playedAt: Date | null;
     }[]>;
     getCurrent(code: string): Promise<{
@@ -30,6 +31,7 @@ export declare class QueueController {
         channelTitle: string;
         durationSeconds: number;
         addedBy: string;
+        singer: string | null;
         playedAt: Date | null;
     }>;
     getHistory(code: string): Promise<{
@@ -44,6 +46,7 @@ export declare class QueueController {
         channelTitle: string;
         durationSeconds: number;
         addedBy: string;
+        singer: string | null;
         playedAt: Date | null;
     }[]>;
 }

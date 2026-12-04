@@ -1,13 +1,12 @@
-import { OnModuleInit } from '@nestjs/common';
 import { SearchResultItem } from '@partytube/shared-types';
-export declare class YoutubeService implements OnModuleInit {
+export declare class YoutubeService {
     private readonly logger;
     private innertube;
     private readonly cache;
     private readonly suggestionCache;
     constructor();
-    onModuleInit(): Promise<void>;
     private getInnertubeClient;
+    private parseYoutubeUrl;
     isYoutubeUrl(input: string): boolean;
     extractPlaylistId(input: string): string | null;
     extractVideoId(input: string): string | null;
