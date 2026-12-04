@@ -21,6 +21,8 @@ const common_1 = require("@nestjs/common");
 const queue_service_1 = require("../queue/queue.service");
 const prisma_service_1 = require("../prisma/prisma.service");
 const shared_types_1 = require("@partytube/shared-types");
+const DISPLAY_LEASE_MS = 60_000;
+const CHECKPOINT_INTERVAL_MS = 8_000;
 let PartyGateway = PartyGateway_1 = class PartyGateway {
     constructor(queueService, prisma) {
         this.queueService = queueService;
@@ -30,6 +32,9 @@ let PartyGateway = PartyGateway_1 = class PartyGateway {
         this.votes = new Map();
         this.pendingJoins = new Set();
         this.playback = new Map();
+        this.checkpointWrites = new Map();
+        this.lastCheckpoint = new Map();
+        this.displayReservations = new Map();
         this.roomMembers = new Map();
     }
     async handleConnection(client) {
@@ -49,6 +54,7 @@ let PartyGateway = PartyGateway_1 = class PartyGateway {
             this.roomMembers.delete(roomCode);
         if (!members?.size) {
             this.playback.delete(roomCode);
+            this.lastCheckpoint.delete(roomCode);
         }
         const vote = this.votes.get(roomCode);
         if (vote?.voters.delete(client.id))
@@ -64,22 +70,68 @@ let PartyGateway = PartyGateway_1 = class PartyGateway {
             this.logger.error(`Error cleaning up session for ${client.id}`, error);
         }
     }
-    getPlaybackDevice(roomCode) {
+    getPlaybackDevice(roomCode, fallback) {
         const members = Array.from(this.roomMembers.get(roomCode)?.values() ?? []);
-        const owner = members.find((member) => member.role === 'display') ??
-            members.find((member) => member.role === 'host');
-        if (!owner || owner.role === 'guest')
+        const reservation = this.displayReservations.get(roomCode);
+        const reserved = reservation && reservation.until > Date.now();
+        const owner = reserved
+            ? members.find((member) => member.role === 'display' &&
+                this.socketRoomMap.get(member.socketId)?.displaySessionId === reservation.sessionId)
+            : members.find((member) => member.role === 'display') ?? members.find((member) => member.role === 'host');
+        if (owner?.role === 'guest' || (!owner && !reserved))
             return null;
-        const state = this.playback.get(roomCode);
+        const state = fallback ?? this.playback.get(roomCode);
         return {
-            socketId: owner.socketId,
-            role: owner.role,
+            socketId: owner?.socketId ?? null,
+            role: owner?.role ?? 'display',
             checkpoint: state?.trackId ? {
                 trackId: state.trackId,
                 currentTime: state.currentTime,
                 isPlaying: state.isPlaying,
             } : undefined,
         };
+    }
+    reserveDisplay(roomCode, sessionId, until) {
+        const previous = this.displayReservations.get(roomCode);
+        if (previous)
+            clearTimeout(previous.timer);
+        const expire = () => {
+            this.displayReservations.delete(roomCode);
+            if (!this.roomMembers.has(roomCode))
+                return;
+            void this.broadcastRoomState(roomCode).catch((error) => {
+                this.logger.warn(`Could not refresh the room after the display lease expired: ${String(error)}`);
+            });
+        };
+        const timer = setTimeout(expire, Math.max(0, until - Date.now()));
+        timer.unref();
+        this.displayReservations.set(roomCode, { sessionId, until, timer });
+    }
+    async renewDisplayLease(client, roomCode) {
+        const session = this.socketRoomMap.get(client.id);
+        if (session?.role !== 'display' || !session.displaySessionId || !this.isPlaybackDevice(client, roomCode))
+            return;
+        const previous = this.displayReservations.get(roomCode);
+        const now = new Date();
+        const until = now.getTime() + DISPLAY_LEASE_MS;
+        const result = await this.prisma.room.updateMany({
+            where: {
+                code: roomCode,
+                OR: [
+                    { displaySessionId: session.displaySessionId },
+                    { displayLeaseUntil: null },
+                    { displayLeaseUntil: { lte: now } },
+                ],
+            },
+            data: { displaySessionId: session.displaySessionId, displayLeaseUntil: new Date(until) },
+        });
+        if (!result.count || !this.isPlaybackDevice(client, roomCode))
+            return;
+        this.reserveDisplay(roomCode, session.displaySessionId, until);
+        if (!previous) {
+            this.server.to(`room:${roomCode}`).emit('player:device', this.getPlaybackDevice(roomCode));
+        }
+        client.emit('player:display_lease', { validForMs: Math.max(0, until - Date.now()) });
     }
     broadcastDeviceChange(roomCode, previousOwner) {
         const device = this.getPlaybackDevice(roomCode);
@@ -89,6 +141,31 @@ let PartyGateway = PartyGateway_1 = class PartyGateway {
     }
     isPlaybackDevice(client, roomCode) {
         return this.getPlaybackDevice(roomCode)?.socketId === client.id;
+    }
+    checkpointPlayback(roomCode, state, flush) {
+        const trackId = state.trackId;
+        if (!trackId)
+            return Promise.resolve();
+        const last = this.lastCheckpoint.get(roomCode);
+        const now = Date.now();
+        if (!flush && last?.trackId === trackId && now - last.time < CHECKPOINT_INTERVAL_MS) {
+            return Promise.resolve();
+        }
+        this.lastCheckpoint.set(roomCode, { trackId, time: now });
+        const before = this.checkpointWrites.get(roomCode) ?? Promise.resolve();
+        const write = before.then(async () => {
+            await this.prisma.queueItem.updateMany({
+                where: { id: trackId, room: { code: roomCode }, status: 'PLAYING' },
+                data: { playbackPosition: state.currentTime, playbackPaused: !state.isPlaying },
+            });
+        }).catch((error) => {
+            this.logger.warn(`Could not save playback for ${roomCode}: ${String(error)}`);
+        }).finally(() => {
+            if (this.checkpointWrites.get(roomCode) === write)
+                this.checkpointWrites.delete(roomCode);
+        });
+        this.checkpointWrites.set(roomCode, write);
+        return write;
     }
     displayToken(hostToken) {
         return (0, node_crypto_1.createHmac)('sha256', hostToken).update('partytube:display:v1').digest('hex');
@@ -114,7 +191,13 @@ let PartyGateway = PartyGateway_1 = class PartyGateway {
         const currentTrack = queue.find((item) => item.status === 'PLAYING') ?? null;
         const members = Array.from(this.roomMembers.get(roomCode)?.values() ?? []);
         const playback = this.playback.get(roomCode);
-        const matchingPlayback = currentTrack && playback?.trackId === currentTrack.id ? playback : undefined;
+        const storedPlayback = currentTrack && currentTrack.playbackPosition != null ? {
+            trackId: currentTrack.id,
+            currentTime: currentTrack.playbackPosition,
+            duration: currentTrack.durationSeconds,
+            isPlaying: currentTrack.playbackPaused !== true,
+        } : undefined;
+        const matchingPlayback = currentTrack && playback?.trackId === currentTrack.id ? playback : storedPlayback;
         const settings = this.roomSettings(room);
         const pending = queue.filter((item) => item.status === 'PENDING');
         return {
@@ -126,7 +209,8 @@ let PartyGateway = PartyGateway_1 = class PartyGateway {
             requests: queue.filter((item) => item.status === 'REQUESTED'),
             settings,
             skipVote: this.skipVote(roomCode, currentTrack?.id),
-            playbackDevice: this.getPlaybackDevice(roomCode),
+            playbackDevice: this.getPlaybackDevice(roomCode, matchingPlayback),
+            displayLeaseRequired: true,
             history,
             members,
             guestCount: members.length,
@@ -166,6 +250,7 @@ let PartyGateway = PartyGateway_1 = class PartyGateway {
         if (track === undefined)
             return;
         this.playback.delete(roomCode);
+        this.lastCheckpoint.delete(roomCode);
         this.votes.delete(roomCode);
         this.broadcastVote(roomCode);
         this.server.to(`room:${roomCode}`).emit('track:now_playing', {
@@ -195,6 +280,10 @@ let PartyGateway = PartyGateway_1 = class PartyGateway {
                 client.emit('error:message', { code: 'UNAUTHORIZED_DISPLAY', message: 'Invalid TV display link' });
                 return;
             }
+            if (!this.displayReservations.has(roomCode) &&
+                room.displaySessionId && room.displayLeaseUntil && room.displayLeaseUntil.getTime() > Date.now()) {
+                this.reserveDisplay(roomCode, room.displaySessionId, room.displayLeaseUntil.getTime());
+            }
             const existing = this.socketRoomMap.get(client.id);
             if (existing) {
                 if (existing.roomCode === roomCode && existing.role === payload.role) {
@@ -218,11 +307,15 @@ let PartyGateway = PartyGateway_1 = class PartyGateway {
                 return;
             }
             const previousOwner = this.getPlaybackDevice(roomCode)?.socketId;
-            this.socketRoomMap.set(client.id, { roomCode, nickname, role });
+            const displaySessionId = isDisplay && typeof payload.displaySessionId === 'string' &&
+                /^[a-zA-Z0-9_-]{8,80}$/.test(payload.displaySessionId) ? payload.displaySessionId : isDisplay ? client.id : undefined;
+            this.socketRoomMap.set(client.id, { roomCode, nickname, role, displaySessionId });
             const members = this.roomMembers.get(roomCode) ?? new Map();
             members.set(client.id, { socketId: client.id, nickname, role, isHost, joinedAt: Date.now() });
             this.roomMembers.set(roomCode, members);
             this.broadcastDeviceChange(roomCode, previousOwner);
+            if (isDisplay)
+                await this.renewDisplayLease(client, roomCode);
             const state = await this.roomState(roomCode);
             if (!client.connected || !state)
                 return;
@@ -468,12 +561,22 @@ let PartyGateway = PartyGateway_1 = class PartyGateway {
             client.emit('error:message', { code: 'QUEUE_REORDER_ERROR', message: err instanceof common_1.HttpException ? err.message : 'Could not reorder queue' });
         }
     }
+    async handleDisplayHeartbeat(client, payload) {
+        if (typeof payload?.roomCode !== 'string')
+            return;
+        try {
+            await this.renewDisplayLease(client, payload.roomCode.trim().toUpperCase());
+        }
+        catch (error) {
+            this.logger.warn(`Could not renew the display: ${String(error)}`);
+        }
+    }
     handlePlayerControl(client, payload) {
         const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
         if (!this.requireHostSession(client, roomCode))
             return;
         const device = this.getPlaybackDevice(roomCode);
-        if (!device || typeof payload.trackId !== 'string' ||
+        if (!device?.socketId || typeof payload.trackId !== 'string' ||
             (payload.state !== 'playing' && payload.state !== 'paused'))
             return;
         this.server.to(device.socketId).emit('player:control_command', {
@@ -493,7 +596,7 @@ let PartyGateway = PartyGateway_1 = class PartyGateway {
                     return;
             }
             const device = this.getPlaybackDevice(roomCode);
-            if (!device)
+            if (!device?.socketId)
                 return;
             this.server.to(device.socketId).emit('player:seek_command', {
                 time: payload.time,
@@ -517,11 +620,14 @@ let PartyGateway = PartyGateway_1 = class PartyGateway {
             const trackId = payload.trackId ?? previous?.trackId;
             const duration = payload.duration;
             const currentTime = duration > 0 ? Math.min(payload.currentTime, duration) : payload.currentTime;
-            this.playback.set(roomCode, {
+            const state = {
                 trackId, currentTime, duration,
-                isPlaying: previous?.trackId === trackId ? previous?.isPlaying ?? true : true,
-            });
+                isPlaying: typeof payload.isPlaying === 'boolean' ? payload.isPlaying
+                    : previous?.trackId === trackId ? previous?.isPlaying ?? true : true,
+            };
+            this.playback.set(roomCode, state);
             client.to(`room:${roomCode}`).emit('player:time_sync', { trackId, currentTime, duration });
+            await this.checkpointPlayback(roomCode, state, payload.persistPosition === true);
         }
         catch (err) {
             this.logger.error(`Player time update error: ${err.message}`);
@@ -551,13 +657,15 @@ let PartyGateway = PartyGateway_1 = class PartyGateway {
                     return;
                 const previous = this.playback.get(roomCode);
                 const duration = previous?.trackId === current.id ? previous.duration : current.durationSeconds;
-                this.playback.set(roomCode, {
+                const state = {
                     trackId: current.id, currentTime: payload.currentTime, duration,
                     isPlaying: payload.state === 'playing',
-                });
+                };
+                this.playback.set(roomCode, state);
                 this.server.to(`room:${roomCode}`).emit('player:sync', {
                     trackId: current.id, state: payload.state, currentTime: payload.currentTime,
                 });
+                await this.checkpointPlayback(roomCode, state, true);
             }
         }
         catch (err) {
@@ -676,6 +784,14 @@ __decorate([
     __metadata("design:paramtypes", [socket_io_1.Socket, Object]),
     __metadata("design:returntype", Promise)
 ], PartyGateway.prototype, "handleReorderQueue", null);
+__decorate([
+    (0, websockets_1.SubscribeMessage)('player:display_heartbeat'),
+    __param(0, (0, websockets_1.ConnectedSocket)()),
+    __param(1, (0, websockets_1.MessageBody)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [socket_io_1.Socket, Object]),
+    __metadata("design:returntype", Promise)
+], PartyGateway.prototype, "handleDisplayHeartbeat", null);
 __decorate([
     (0, websockets_1.SubscribeMessage)('player:control'),
     __param(0, (0, websockets_1.ConnectedSocket)()),

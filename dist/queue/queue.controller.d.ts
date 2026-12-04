@@ -18,6 +18,8 @@ export declare class QueueController {
         addedBy: string;
         singer: string | null;
         playedAt: Date | null;
+        playbackPosition: number | null;
+        playbackPaused: boolean | null;
     }[]>;
     getCurrent(code: string): Promise<{
         id: string;
@@ -33,6 +35,8 @@ export declare class QueueController {
         addedBy: string;
         singer: string | null;
         playedAt: Date | null;
+        playbackPosition: number | null;
+        playbackPaused: boolean | null;
     }>;
     getHistory(code: string): Promise<{
         id: string;
@@ -48,5 +52,7 @@ export declare class QueueController {
         addedBy: string;
         singer: string | null;
         playedAt: Date | null;
+        playbackPosition: number | null;
+        playbackPaused: boolean | null;
     }[]>;
 }

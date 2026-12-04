@@ -12,13 +12,19 @@ export declare class PartyGateway implements OnGatewayConnection, OnGatewayDisco
     private readonly votes;
     private readonly pendingJoins;
     private readonly playback;
+    private readonly checkpointWrites;
+    private readonly lastCheckpoint;
+    private readonly displayReservations;
     private roomMembers;
     constructor(queueService: QueueService, prisma: PrismaService);
     handleConnection(client: Socket): Promise<void>;
     handleDisconnect(client: Socket): Promise<void>;
     private getPlaybackDevice;
+    private reserveDisplay;
+    private renewDisplayLease;
     private broadcastDeviceChange;
     private isPlaybackDevice;
+    private checkpointPlayback;
     private displayToken;
     private validDisplayToken;
     private broadcastMembers;
@@ -52,6 +58,9 @@ export declare class PartyGateway implements OnGatewayConnection, OnGatewayDisco
     handleAddQueue(client: Socket, payload: AddQueueItemPayload): Promise<void>;
     handleRemoveQueue(client: Socket, payload: RemoveQueueItemPayload): Promise<void>;
     handleReorderQueue(client: Socket, payload: ReorderQueuePayload): Promise<void>;
+    handleDisplayHeartbeat(client: Socket, payload: {
+        roomCode: string;
+    }): Promise<void>;
     handlePlayerControl(client: Socket, payload: PlaybackCommand & {
         roomCode: string;
     }): void;
