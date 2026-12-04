@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="partyGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#A855F7" />
+      <stop offset="100%" stop-color="#EC4899" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#partyGrad)" />
+  <circle cx="23" cy="44" r="6" fill="none" stroke="#FFFFFF" stroke-width="3.6" />
+  <circle cx="43" cy="40" r="6" fill="none" stroke="#FFFFFF" stroke-width="3.6" />
+  <path d="M29 44V21l20-4v23" fill="none" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

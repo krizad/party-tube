@@ -178,7 +178,7 @@ function smokeTest() {
     console.log('Running smoke test on bundled application...');
     const child = spawn('node', ['dist/main.js'], {
       cwd: DEPLOY_DIR,
-      env: { ...process.env, PORT: '3998', NODE_ENV: 'production' },
+      env: { ...process.env, PORT: '3998', NODE_ENV: 'production', LOG_TO_FILE: 'false' },
       stdio: 'ignore',
     });
 
@@ -221,6 +221,7 @@ async function main() {
 
     if (!SKIP_TEST) {
       const smoke = await smokeTest();
+      rmSync(join(DEPLOY_DIR, 'logs'), { recursive: true, force: true });
       console.log(smoke.ok ? 'Smoke test: OK' : `Smoke test: WARNING — ${smoke.detail}`);
     }
 

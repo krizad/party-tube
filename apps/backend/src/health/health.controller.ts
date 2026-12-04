@@ -1,8 +1,10 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Controller(['health', 'api/health'])
 export class HealthController {
+  private readonly logger = new Logger(HealthController.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   @Get()
@@ -15,14 +17,17 @@ export class HealthController {
       await this.prisma.$queryRaw`SELECT 1`;
       databaseStatus = 'connected';
       latencyMs = Date.now() - start;
-    } catch {
+    } catch (error) {
+      this.logger.error('[HEALTH] Database connectivity check failed', error);
       databaseStatus = 'disconnected';
     }
 
+    const schema = this.prisma.getSchemaStatus();
     const memory = process.memoryUsage();
+    const isHealthy = databaseStatus === 'connected' && schema.status !== 'error';
 
     return {
-      status: databaseStatus === 'connected' ? 'ok' : 'degraded',
+      status: isHealthy ? 'ok' : 'degraded',
       service: 'partytube-api',
       environment: process.env.NODE_ENV || 'development',
       nodeVersion: process.version,
@@ -32,6 +37,7 @@ export class HealthController {
       database: {
         status: databaseStatus,
         latencyMs,
+        schema: schema.status,
       },
       memory: {
         rssMb: Math.round(memory.rss / 1024 / 1024),
