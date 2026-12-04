@@ -1,10 +1,11 @@
-import { QueueItem, RoomMember, RoomState } from './models';
+import { ParticipantRole, QueueItem, RoomMember, RoomState } from './models';
 
 export interface JoinRoomPayload {
   roomCode: string;
   nickname: string;
-  role: 'host' | 'guest';
+  role: ParticipantRole;
   hostToken?: string;
+  displayToken?: string;
 }
 
 export interface AddQueueItemPayload {
@@ -15,6 +16,7 @@ export interface AddQueueItemPayload {
   channelTitle: string;
   durationSeconds: number;
   addedBy: string;
+  singer?: string;
 }
 
 export interface RemoveQueueItemPayload {
@@ -33,6 +35,7 @@ export interface ReorderQueuePayload {
 
 export interface PlayerStateChangePayload {
   roomCode: string;
+  trackId?: string;
   state: 'playing' | 'paused' | 'ended';
   currentTime: number;
   hostToken?: string;
@@ -40,11 +43,13 @@ export interface PlayerStateChangePayload {
 
 export interface PlayerSkipPayload {
   roomCode: string;
+  trackId?: string;
   hostToken?: string;
 }
 
 export interface PlayerSeekPayload {
   roomCode: string;
+  trackId?: string;
   time: number;
   by?: string;
   hostToken?: string;
@@ -52,6 +57,7 @@ export interface PlayerSeekPayload {
 
 export interface PlayerTimeUpdatePayload {
   roomCode: string;
+  trackId?: string;
   currentTime: number;
   duration: number;
 }

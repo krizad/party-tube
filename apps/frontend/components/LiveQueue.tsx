@@ -112,7 +112,7 @@ export const LiveQueue: React.FC<LiveQueueProps> = ({
                     <div className="flex items-center gap-2 mt-0.5 text-[10px] text-gray-300">
                       <span className="text-party-neonCyan">{formatDuration(currentTrack.durationSeconds)}</span>
                       <span>•</span>
-                      {currentTrack.addedBy?.toLowerCase().includes('host') ? (
+                      {currentTrack.addedBy === 'Host (TV)' ? (
                         <span className="flex items-center gap-1 text-amber-400 font-semibold">
                           <Crown className="h-3 w-3" /> Host
                         </span>
@@ -135,7 +135,7 @@ export const LiveQueue: React.FC<LiveQueueProps> = ({
               <div className="space-y-1.5">
                 {queue.map((item, index) => {
                   const canDelete = isHost || (userNickname && item.addedBy === userNickname);
-                  const isItemFromHost = item.addedBy?.toLowerCase().includes('host');
+                  const isItemFromHost = item.addedBy === 'Host (TV)';
 
                   return (
                     <div
@@ -231,7 +231,7 @@ export const LiveQueue: React.FC<LiveQueueProps> = ({
               </div>
             ) : (
               history.map((item, index) => {
-                const isItemFromHost = item.addedBy?.toLowerCase().includes('host');
+                const isItemFromHost = item.addedBy === 'Host (TV)';
 
                 return (
                   <div

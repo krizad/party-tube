@@ -51,3 +51,18 @@ export async function getSearchSuggestions(query: string, signal?: AbortSignal):
     return [];
   }
 }
+
+export interface SyncedLyricLine {
+  at: number;
+  text: string;
+}
+
+export async function getSyncedLyrics(
+  title: string, artist: string, duration: number, signal: AbortSignal,
+): Promise<SyncedLyricLine[]> {
+  const params = new URLSearchParams({ title, artist, duration: String(Math.round(duration)) });
+  const response = await fetch(`${API_BASE_URL}/api/youtube/lyrics?${params}`, { signal });
+  if (!response.ok) return [];
+  const { lines } = await response.json() as { lines: SyncedLyricLine[] };
+  return lines;
+}

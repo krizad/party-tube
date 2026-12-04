@@ -1,0 +1,53 @@
+import { LyricsService, parseSyncedLyrics } from './lyrics.service';
+
+describe('LyricsService', () => {
+  let service: LyricsService;
+  let fetchProvider: jest.SpyInstance;
+  const syncedLyrics = '[00:03.20]First fixture line\n[00:09.50]Second fixture line';
+  const record = { trackName: 'ทดสอบ', artistName: 'ศิลปิน', duration: 180, syncedLyrics };
+
+  beforeEach(() => {
+    service = new LyricsService();
+    fetchProvider = jest.spyOn(global, 'fetch');
+  });
+
+  afterEach(() => fetchProvider.mockRestore());
+
+  it('parses fractional timestamps, offsets, blank sections and repeated timings', () => {
+    expect(parseSyncedLyrics('[offset:200]\n[00:10.50][01:02.0]A\n[00:09.45]\n[00:95]Invalid\n[ar:Name]'))
+      .toEqual([{ at: 9.25, text: '' }, { at: 10.3, text: 'A' }, { at: 61.8, text: 'A' }]);
+  });
+
+  it('matches a decorated Thai title and does not use another artist or version', async () => {
+    fetchProvider.mockResolvedValue(new Response(JSON.stringify([
+      { ...record, artistName: 'Other artist', syncedLyrics: '[00:04]Wrong artist' },
+      { ...record, duration: 200, syncedLyrics: '[00:04]Wrong duration' },
+      record,
+    ])));
+    await expect(service.getSyncedLyrics('ทดสอบ - ศิลปิน 【OFFICIAL MV】', 'ศิลปิน - Topic', 180))
+      .resolves.toEqual([
+        { at: 3.2, text: 'First fixture line' },
+        { at: 9.5, text: 'Second fixture line' },
+      ]);
+    const url = fetchProvider.mock.calls[0][0] as URL;
+    expect(url.searchParams.get('track_name')).toBe('ทดสอบ');
+    expect(url.searchParams.get('artist_name')).toBe('ศิลปิน');
+  });
+
+  it('shares and caches an identical lookup', async () => {
+    fetchProvider.mockResolvedValue(new Response(JSON.stringify([record])));
+    const lookup = () => service.getSyncedLyrics('ทดสอบ', 'ศิลปิน', 180);
+    await expect(Promise.all([lookup(), lookup()])).resolves.toEqual([
+      parseSyncedLyrics(syncedLyrics), parseSyncedLyrics(syncedLyrics),
+    ]);
+    await lookup();
+    expect(fetchProvider).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back silently for a provider error or a karaoke version', async () => {
+    fetchProvider.mockResolvedValue(new Response(null, { status: 429 }));
+    await expect(service.getSyncedLyrics('ทดสอบ', 'ศิลปิน', 180)).resolves.toEqual([]);
+    await expect(service.getSyncedLyrics('ทดสอบ (คาราโอเกะ)', 'ศิลปิน', 180)).resolves.toEqual([]);
+    expect(fetchProvider).toHaveBeenCalledTimes(1);
+  });
+});

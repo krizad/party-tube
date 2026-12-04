@@ -9,21 +9,31 @@ import { toast } from 'sonner';
 import { useTranslation } from '@/lib/i18n';
 
 interface SearchBarProps {
+  karaoke?: boolean;
+  focusOnOpen?: boolean;
+  defaultSinger?: string;
+  needsApproval?: boolean;
+  unavailableVideos?: ReadonlySet<string>;
   onAddSong: (item: {
     videoId: string;
     title: string;
     thumbnailUrl: string;
     channelTitle: string;
     durationSeconds: number;
+    singer?: string;
   }) => void;
 }
 
-export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong }) => {
+export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, karaoke, focusOnOpen, defaultSinger, needsApproval, unavailableVideos }) => {
   const { t } = useTranslation();
+  const [filter, setFilter] = useState<'all' | 'original' | 'karaoke' | 'lyrics'>('all');
+  const [singer, setSinger] = useState<string>();
+  const singerName = singer ?? defaultSinger ?? '';
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResultItem[]>([]);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
+  const [searched, setSearched] = useState(false);
   const [isUrl, setIsUrl] = useState(false);
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -34,6 +44,10 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong }) => {
 
   useEffect(() => {
     const trimmed = query.trim();
+    setResults([]);
+    setSuggestions([]);
+    setLoading(false);
+    setSearched(false);
 
     // Abort previous in-flight request
     if (abortControllerRef.current) {
@@ -42,9 +56,6 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong }) => {
     }
 
     if (!trimmed) {
-      setResults([]);
-      setSuggestions([]);
-      setLoading(false);
       setIsUrl(false);
       return;
     }
@@ -54,8 +65,6 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong }) => {
 
     // Don't search for single characters to prevent accidental nursery rhyme / alphabet search
     if (!isDirectUrl && trimmed.length < 2) {
-      setLoading(false);
-      setSuggestions([]);
       return;
     }
 
@@ -73,21 +82,25 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong }) => {
       try {
         if (!isDirectUrl) {
           getSearchSuggestions(trimmed, controller.signal)
-            .then(setSuggestions)
+            .then((suggestions) => {
+              if (!controller.signal.aborted) setSuggestions(suggestions);
+            })
             .catch(() => {});
-        } else {
-          setSuggestions([]);
         }
 
-        const res = await searchYouTube(trimmed, controller.signal);
+        const suffix = { all: '', original: 'official', karaoke: t('karaokeSearchTerm'), lyrics: t('lyricsSearchTerm') }[filter];
+        const term = karaoke && !isDirectUrl && suffix ? `${trimmed} ${suffix}` : trimmed;
+        const res = await searchYouTube(term, controller.signal);
+        if (controller.signal.aborted) return;
         setResults(res.results || []);
+        setSearched(true);
 
         if (isDirectUrl && res.results.length === 1) {
           toast.info(t('linkResolved'));
         }
       } catch (err: any) {
         if (err.name !== 'AbortError') {
-          toast.error('Could not fetch YouTube results');
+          toast.error(err instanceof Error ? err.message : t('searchFailed'));
         }
       } finally {
         if (!controller.signal.aborted) {
@@ -104,7 +117,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong }) => {
         abortControllerRef.current.abort();
       }
     };
-  }, [query, t]);
+  }, [query, filter, karaoke, t]);
 
   const handleAdd = (video: SearchResultItem) => {
     onAddSong({
@@ -113,6 +126,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong }) => {
       thumbnailUrl: video.thumbnailUrl,
       channelTitle: video.channelTitle,
       durationSeconds: video.durationSeconds,
+      singer: karaoke ? singerName.trim() || undefined : undefined,
     });
   };
 
@@ -130,6 +144,9 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong }) => {
 
         <input
           type="text"
+          enterKeyHint="search"
+          data-initial-focus={focusOnOpen ? "" : undefined}
+          aria-label={t('searchSongs')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t('searchPlaceholder')}
@@ -149,6 +166,22 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong }) => {
           </button>
         )}
       </div>
+
+      {karaoke && (
+        <div className="grid grid-cols-2 gap-2 mt-2">
+          <select aria-label={t('searchFilter')} value={filter}
+            onChange={(event) => setFilter(event.target.value as typeof filter)}
+            className="rounded-lg border border-party-glowBorder bg-party-card px-2 py-2 text-xs">
+            <option value="all">{t('allSearchFilter')}</option>
+            <option value="original">{t('originalFilter')}</option>
+            <option value="karaoke">{t('karaokeSearchTerm')}</option>
+            <option value="lyrics">{t('lyricsSearchTerm')}</option>
+          </select>
+          <input aria-label={t('singerName')} placeholder={t('optionalSinger')} value={singerName} maxLength={60}
+            onChange={(event) => setSinger(event.target.value)}
+            className="min-w-0 rounded-lg border border-party-glowBorder bg-party-card px-2 py-2 text-xs" />
+        </div>
+      )}
 
       {/* Instant Suggestions Pills */}
       {suggestions.length > 0 && !isUrl && (
@@ -171,6 +204,10 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong }) => {
         <div className="mt-1.5 flex items-center gap-1.5 text-xs text-party-neonPink px-1">
           <Check className="h-3 w-3" /> {t('linkResolved')}
         </div>
+      )}
+
+      {searched && !loading && results.length === 0 && (
+        <p role="status" className="px-1 pt-3 text-sm text-gray-300">{t('noMatchingSongs')}</p>
       )}
 
       {/* Search Results List */}
@@ -209,9 +246,14 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong }) => {
 
               <button
                 onClick={() => handleAdd(video)}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-party-neonPurple hover:bg-purple-600 active:scale-95 text-xs font-semibold text-white transition-all shadow-sm"
+                disabled={unavailableVideos?.has(video.videoId)}
+                className="flex min-h-11 shrink-0 items-center gap-1 rounded-lg bg-party-neonPurple px-3 text-xs font-semibold text-white hover:bg-purple-600 disabled:bg-party-cardHover disabled:text-gray-300"
               >
-                <Plus className="h-3.5 w-3.5" /> {t('add')}
+                {unavailableVideos?.has(video.videoId) ? (
+                  <><Check className="h-3.5 w-3.5" aria-hidden="true" /> {t('alreadyQueued')}</>
+                ) : (
+                  <><Plus className="h-3.5 w-3.5" aria-hidden="true" /> {t(needsApproval ? 'requestSong' : 'add')}</>
+                )}
               </button>
             </div>
           ))}

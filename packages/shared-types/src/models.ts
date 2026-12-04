@@ -1,6 +1,6 @@
 export type RoomStatus = 'ACTIVE' | 'INACTIVE' | 'CLOSED';
-export type QueueStatus = 'PENDING' | 'PLAYING' | 'PLAYED' | 'SKIPPED';
-export type ParticipantRole = 'host' | 'guest';
+export type QueueStatus = 'REQUESTED' | 'PENDING' | 'PLAYING' | 'PLAYED' | 'SKIPPED';
+export type ParticipantRole = 'host' | 'guest' | 'display';
 
 export interface RoomMember {
   socketId: string;
@@ -32,6 +32,7 @@ export interface QueueItem {
   channelTitle: string;
   durationSeconds: number;
   addedBy: string;
+  singer?: string | null;
   status: QueueStatus;
   orderIndex: number;
   playedAt?: Date | string | null;
@@ -69,5 +70,51 @@ export interface RoomState {
   members?: RoomMember[];
   guestCount: number;
   isPlaying: boolean;
+  currentTime?: number;
+  duration?: number;
+  settings?: RoomSettings;
+  requests?: QueueItem[];
+  skipVote?: SkipVote;
+  playbackDevice?: PlaybackDevice | null;
   status: string;
+}
+
+export interface RoomSettings {
+  fairQueue: boolean;
+  guestApproval: boolean;
+  guestSeek: boolean;
+  karaoke: boolean;
+  skipMode: 'off' | 'auto' | 'host';
+  skipThreshold: number;
+}
+
+export const defaultRoomSettings: RoomSettings = {
+  fairQueue: false,
+  guestApproval: false,
+  guestSeek: true,
+  karaoke: false,
+  skipMode: 'off',
+  skipThreshold: 2,
+};
+
+export interface SkipVote {
+  trackId: string | null;
+  voters: string[];
+}
+
+export interface PlaybackCheckpoint {
+  trackId: string;
+  currentTime: number;
+  isPlaying: boolean;
+}
+
+export interface PlaybackDevice {
+  socketId: string;
+  role: 'host' | 'display';
+  checkpoint?: PlaybackCheckpoint;
+}
+
+export interface PlaybackCommand {
+  trackId: string;
+  state: 'playing' | 'paused';
 }

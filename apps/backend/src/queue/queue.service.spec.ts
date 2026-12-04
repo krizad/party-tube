@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { QueueService } from './queue.service';
+import { fairQueueOrder, QueueService } from './queue.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { BadRequestException } from '@nestjs/common';
 
@@ -173,4 +173,65 @@ describe('QueueService', () => {
       expect(nextTrack?.id).toBe('next-1');
     });
   });
+  it('does not advance when starting an already playing queue', async () => {
+    mockPrismaService.queueItem.findFirst.mockResolvedValueOnce({ id: 'playing' });
+
+    await expect(service.getNextTrack('room-1', null)).resolves.toBeUndefined();
+    expect(mockPrismaService.queueItem.update).not.toHaveBeenCalled();
+  });
+
+  it('ignores an end notification for a song that has already changed', async () => {
+    mockPrismaService.queueItem.findFirst.mockResolvedValueOnce({ id: 'playing' });
+
+    await expect(service.getNextTrack('room-1', 'previous')).resolves.toBeUndefined();
+    expect(mockPrismaService.queueItem.update).not.toHaveBeenCalled();
+  });
+
+  it('prevents a guest from removing another guest’s queued track', async () => {
+    mockPrismaService.queueItem.findUnique.mockResolvedValueOnce({
+      id: 'pending', roomId: 'room-1', status: 'PENDING', addedBy: 'Alice',
+    });
+
+    await expect(service.removeTrack('room-1', 'pending', { isHost: false, nickname: 'Bob' }))
+      .rejects.toThrow('You can only remove your own pending tracks');
+    expect(mockPrismaService.queueItem.delete).not.toHaveBeenCalled();
+  });
+
+  it('rejects fractional reorder indices before accessing the database', async () => {
+    await expect(service.reorderQueue('room-1', 0.5, 1)).rejects.toThrow(BadRequestException);
+    expect(mockPrismaService.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rotates requesters while preserving each requester’s track order', () => {
+    const pending = [
+      { addedBy: 'A', title: 'A1' }, { addedBy: 'A', title: 'A2' },
+      { addedBy: 'B', title: 'B1' }, { addedBy: 'C', title: 'C1' },
+    ];
+    expect(fairQueueOrder(pending, [], 'A').map((track) => track.title))
+      .toEqual(['B1', 'C1', 'A1', 'A2']);
+    expect(fairQueueOrder(pending, [{ addedBy: 'A' }, { addedBy: 'B' }]).map((track) => track.title))
+      .toEqual(['C1', 'B1', 'A1', 'A2']);
+  });
+
+  it('holds guest requests for approval and stores the singer in karaoke mode', async () => {
+    mockPrismaService.room.findUnique.mockResolvedValueOnce({ guestApproval: true, karaoke: true });
+    mockPrismaService.queueItem.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    mockPrismaService.queueItem.count.mockResolvedValueOnce(0);
+    await service.addTrack('room-1', {
+      videoId: 'dQw4w9WgXcQ', title: 'Song', thumbnailUrl: '', channelTitle: 'Artist',
+      durationSeconds: 90, addedBy: 'Guest', singer: 'Singer',
+    });
+    expect(mockPrismaService.queueItem.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ status: 'REQUESTED', singer: 'Singer' }),
+    });
+  });
+
+  it('promotes only an outstanding request when the host approves it', async () => {
+    mockPrismaService.queueItem.findFirst.mockResolvedValueOnce({ id: 'request' });
+    await service.decideRequest('room-1', 'request', true);
+    expect(mockPrismaService.queueItem.update).toHaveBeenCalledWith({
+      where: { id: 'request' }, data: { status: 'PENDING' },
+    });
+  });
+
 });

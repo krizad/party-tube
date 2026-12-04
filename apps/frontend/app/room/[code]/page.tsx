@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import { usePartySocket } from '@/hooks/usePartySocket';
 import { Header } from '@/components/Header';
@@ -23,8 +23,8 @@ export default function GuestRoomPage() {
   const [showMembersModal, setShowMembersModal] = useState<boolean>(false);
 
   // Scrubber state on mobile
-  const [isScrubbing, setIsScrubbing] = useState(false);
-  const [scrubVal, setScrubVal] = useState<number>(0);
+  const [scrubVal, setScrubVal] = useState<number | null>(null);
+  const pendingScrub = useRef<number | null>(null);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -46,6 +46,7 @@ export default function GuestRoomPage() {
 
   const {
     isConnected,
+    settings, requests, skipVote, hasSkipVote, voteSkip,
     queue,
     history,
     members,
@@ -62,12 +63,13 @@ export default function GuestRoomPage() {
     role: 'guest',
   });
 
-  const displayTime = isScrubbing ? scrubVal : currentTime;
+  const displayTime = scrubVal ?? currentTime;
   const progressPercent = duration > 0 ? (displayTime / duration) * 100 : 0;
 
   const handleMobileScrubCommit = () => {
-    seekTrack(scrubVal);
-    setIsScrubbing(false);
+    if (pendingScrub.current !== null) seekTrack(pendingScrub.current);
+    pendingScrub.current = null;
+    setScrubVal(null);
   };
 
   return (
@@ -117,6 +119,23 @@ export default function GuestRoomPage() {
           </div>
         )}
 
+        {currentTrack && settings.skipMode !== 'off' && (
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-party-card p-3 text-sm">
+            <span aria-live="polite">
+              {t('voteCount', { count: skipVote.voters.length, threshold: settings.skipThreshold })}
+            </span>
+            <button type="button" onClick={voteSkip} disabled={!isConnected} aria-pressed={hasSkipVote}
+              className="rounded-lg bg-party-neonPurple min-h-11 px-3 py-1.5 text-xs disabled:opacity-50">
+              {t(hasSkipVote ? 'voteUndo' : 'skipVoting')}
+            </button>
+          </div>
+        )}
+        {requests.some((request) => request.addedBy === nickname) && (
+          <p className="text-xs text-gray-300">
+            {t('pendingRequests')} ({requests.filter((request) => request.addedBy === nickname).length})
+          </p>
+        )}
+
         {/* Tab Switcher */}
         <div className="flex p-1 rounded-xl bg-party-card border border-party-glowBorder">
           <button
@@ -145,13 +164,10 @@ export default function GuestRoomPage() {
         {activeTab === 'search' ? (
           <div className="space-y-3.5">
             <div className="p-4 rounded-2xl bg-party-card border border-party-glowBorder">
-              <h3 className="text-xs font-bold text-white mb-0.5">
-                {t('queueSongTitle')}
-              </h3>
-              <p className="text-[11px] text-gray-400 mb-3.5">
-                {t('queueSongDesc')}
-              </p>
-              <SearchBar
+              <SearchBar karaoke={settings.karaoke}
+                defaultSinger={nickname}
+                needsApproval={settings.guestApproval}
+                unavailableVideos={new Set([...queue, ...requests].map((track) => track.videoId))}
                 onAddSong={(item) => {
                   addToQueue({
                     ...item,
@@ -198,11 +214,18 @@ export default function GuestRoomPage() {
                       max={duration || 100}
                       value={displayTime}
                       onChange={(e) => {
-                        setIsScrubbing(true);
-                        setScrubVal(parseInt(e.target.value, 10));
+                        pendingScrub.current = Number(e.target.value);
+                        setScrubVal(pendingScrub.current);
                       }}
-                      onMouseUp={handleMobileScrubCommit}
-                      onTouchEnd={handleMobileScrubCommit}
+                      onPointerUp={handleMobileScrubCommit}
+                      onPointerCancel={() => {
+                        pendingScrub.current = null;
+                        setScrubVal(null);
+                      }}
+                      onKeyUp={handleMobileScrubCommit}
+                      onBlur={handleMobileScrubCommit}
+                      aria-label={t('playbackPosition')}
+                      disabled={!settings.guestSeek || !isConnected}
                       className="absolute inset-0 w-full opacity-0 cursor-pointer"
                     />
                   </div>

@@ -71,6 +71,16 @@ pnpm test
 pnpm build
 ```
 
+## Party controls and saved playlists
+
+The Host can enable requester rotation, song approvals, Guest seeking, karaoke, and skip voting in **Room settings**. With requester rotation enabled, PartyTube interleaves upcoming songs by requester and keeps each requester's songs in order. Karaoke search adds a karaoke, lyrics, or official-video term to the query and displays any singer named when the track was added. In karaoke mode, PartyTube automatically looks up timed lyrics from [LRCLIB](https://lrclib.net/docs) and shows matching lines below the Host video. Playback continues when there is no reliable match.
+
+**Saved playlists** stores played songs in the Host's browser. Reopen that panel in another room on the same browser to queue selected songs or the entire list. The browser also saves the current Host playback position and offers to resume the same queue entry after a reload.
+
+To run the TV separately, choose **Set up TV display** on the Host page and open the TV link on the device connected to the big screen. The TV plays the queue and shows karaoke lyrics. The Host page keeps the room settings, queue, and remote playback controls. The TV link grants display access only, and the room uses one playback device at a time. Closing the Host page leaves the connected TV running.
+
+For existing databases, add the new columns before starting the updated API. Use `pnpm --filter @partytube/database db:push` for local SQLite. If Prisma's schema engine is unavailable, apply [the SQLite upgrade script](packages/database/prisma/upgrade-party-features.sqlite.sql) once to that database. For an existing MySQL or MariaDB deployment, apply [the MySQL upgrade script](packages/database/prisma/upgrade-party-features.mysql.sql) once.
+
 ---
 
 ## 🐳 Running with Docker Compose

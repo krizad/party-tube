@@ -14,6 +14,12 @@ model Room {
   title                String?
   status               String         @default("ACTIVE")
   currentQueueItemId   String?
+  fairQueue            Boolean        @default(false)
+  guestApproval        Boolean        @default(false)
+  guestSeek            Boolean        @default(true)
+  karaoke              Boolean        @default(false)
+  skipMode             String         @default("off")
+  skipThreshold        Int            @default(2)
   createdAt            DateTime       @default(now())
   updatedAt            DateTime       @updatedAt
   queueItems           QueueItem[]
@@ -30,6 +36,7 @@ model QueueItem {
   channelTitle      String
   durationSeconds   Int
   addedBy           String
+  singer            String?
   status            String    @default("PENDING")
   orderIndex        Int
   playedAt          DateTime?

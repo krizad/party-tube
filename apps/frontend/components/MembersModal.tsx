@@ -79,7 +79,7 @@ export const MembersModal: React.FC<MembersModalProps> = ({
                   </span>
                 ) : (
                   <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-gray-800 text-gray-400">
-                    {t('guestBadge')}
+                    {t(member.role === 'display' ? 'tvScreen' : 'guestBadge')}
                   </span>
                 )}
               </div>

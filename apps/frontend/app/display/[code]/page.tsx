@@ -1,0 +1,88 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { Maximize, Monitor } from 'lucide-react';
+import { useParams } from 'next/navigation';
+import { HostPlayer } from '@/components/HostPlayer';
+import { usePartySocket } from '@/hooks/usePartySocket';
+import { useTranslation } from '@/lib/i18n';
+
+export default function DisplayPage() {
+  const { t } = useTranslation();
+  const params = useParams<{ code: string }>();
+  const roomCode = params.code.toUpperCase();
+  const [token, setToken] = useState<string>();
+  const [seekRequest, setSeekRequest] = useState<{ time: number } | null>(null);
+  const onSeekCommand = useCallback((time: number) => setSeekRequest({ time }), []);
+
+  useEffect(() => {
+    setToken(window.location.hash.slice(1));
+  }, []);
+
+  const {
+    isConnected, isPlaybackOwner, playbackDevice, playbackCommand, joinError, currentTrack, queue,
+    settings, notifyPlayerEnded, notifyPlaybackError, sendTimeUpdate, notifyPlayerState,
+  } = usePartySocket({
+    roomCode: token ? roomCode : '',
+    nickname: 'TV Display',
+    role: 'display',
+    displayToken: token,
+    onSeekCommand,
+  });
+
+  useEffect(() => {
+    if (!isPlaybackOwner || !navigator.wakeLock) return;
+    let lock: WakeLockSentinel | undefined;
+    let disposed = false;
+    let requesting = false;
+    async function keepScreenOn() {
+      if (disposed || requesting || document.visibilityState !== 'visible' || (lock && !lock.released)) return;
+      requesting = true;
+      try {
+        const next = await navigator.wakeLock.request('screen');
+        if (disposed) await next.release();
+        else lock = next;
+      } catch {
+        // Screen power management is optional on this device.
+      } finally {
+        requesting = false;
+      }
+    }
+    void keepScreenOn();
+    document.addEventListener('visibilitychange', keepScreenOn);
+    return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', keepScreenOn);
+      void lock?.release().catch(() => {});
+    };
+  }, [isPlaybackOwner]);
+
+  const status = token === '' || joinError ? 'invalidTvLink' : isConnected ? 'tvStandby' : 'tvConnecting';
+
+  return (
+    <main className="mx-auto flex min-h-dvh w-full max-w-[1600px] flex-col justify-center gap-3 bg-party-dark p-3 sm:p-5">
+      <header className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-sm font-semibold text-party-neonCyan">
+          <Monitor className="h-5 w-5" aria-hidden="true" />
+          {t('tvScreen')} <span className="font-mono text-white">{roomCode}</span>
+        </div>
+        <button type="button" onClick={() => {
+          if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+          else void document.documentElement.requestFullscreen?.().catch(() => {});
+        }} className="flex min-h-11 items-center gap-2 rounded-lg bg-party-cardHover px-3 text-sm">
+          <Maximize className="h-4 w-4" aria-hidden="true" /> {t('tvFullscreen')}
+        </button>
+      </header>
+      {isPlaybackOwner ? (
+        <HostPlayer displayMode roomCode={roomCode} currentTrack={currentTrack} karaoke={settings.karaoke}
+          nextSinger={queue[0]?.singer} initialPlayback={playbackDevice?.checkpoint} playbackCommand={playbackCommand}
+          seekRequest={seekRequest} onEnded={notifyPlayerEnded} onError={notifyPlaybackError}
+          onTimeUpdate={sendTimeUpdate} onPlaybackState={notifyPlayerState} />
+      ) : (
+        <div className="grid min-h-[50vh] place-items-center rounded-2xl border border-party-glowBorder bg-black px-5 text-center text-lg" role="status">
+          {t(status)}
+        </div>
+      )}
+    </main>
+  );
+}
