@@ -23,6 +23,7 @@ interface UsePartySocketProps {
   role: ParticipantRole;
   hostToken?: string;
   displayToken?: string;
+  displaySessionId?: string;
   onTrackChange?: (track: QueueItem | null) => void;
   onSeekCommand?: (time: number) => void;
 }
@@ -33,6 +34,7 @@ export function usePartySocket({
   role,
   hostToken,
   displayToken,
+  displaySessionId,
   onTrackChange,
   onSeekCommand,
 }: UsePartySocketProps) {
@@ -43,6 +45,7 @@ export function usePartySocket({
   const playbackStateRef = useRef<{ trackId: string; state: 'playing' | 'paused'; time: number } | null>(null);
   const pendingPlayback = useRef<{ roomCode: string; trackId: string; trackTitle?: string; kind: 'ended' | 'error' } | null>(null);
   const [isConnected, setIsConnected] = useState(false);
+  const [displayLeaseUntil, setDisplayLeaseUntil] = useState(0);
   const [playbackDevice, setPlaybackDevice] = useState<PlaybackDevice | null>();
   const [issuedDisplayToken, setIssuedDisplayToken] = useState<string>();
   const [playbackCommand, setPlaybackCommand] = useState<PlaybackCommand | null>(null);
@@ -75,26 +78,30 @@ export function usePartySocket({
     const socket: Socket = io(WS_URL, {
       transports: isLocal ? ['websocket', 'polling'] : ['polling'],
       upgrade: isLocal,
-      reconnectionAttempts: 10,
+      reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,
+      reconnectionDelayMax: 8000,
     });
 
     socketRef.current = socket;
 
+    let retryJoin: ReturnType<typeof setTimeout> | undefined;
+    const joinRoom = () => {
+      socket.emit('room:join', { roomCode, nickname, role, hostToken, displayToken, displaySessionId });
+    };
+    const heartbeat = role === 'display' ? setInterval(() => {
+      if (socket.connected && joinedRef.current) socket.emit('player:display_heartbeat', { roomCode });
+    }, 8000) : undefined;
+
     socket.on('connect', () => {
       setJoinError(undefined);
       setPlaybackCommand(null);
-      socket.emit('room:join', {
-        roomCode,
-        nickname,
-        role,
-        hostToken,
-        displayToken,
-      });
+      joinRoom();
     });
 
     socket.on('disconnect', () => {
       joinedRef.current = false;
+      clearTimeout(retryJoin);
       setIsConnected(false);
     });
 
@@ -104,6 +111,8 @@ export function usePartySocket({
       const trackChanged = trackId !== trackIdRef.current;
       trackIdRef.current = trackId;
       joinedRef.current = true;
+      clearTimeout(retryJoin);
+      setJoinError(undefined);
       setSocketId(socket.id);
       setIsConnected(true);
       setRoomState(state);
@@ -119,22 +128,28 @@ export function usePartySocket({
       if (trackChanged || state.duration !== undefined) setDuration(state.duration ?? state.currentTrack?.durationSeconds ?? 0);
 
       const pending = pendingPlayback.current;
-      pendingPlayback.current = null;
+      if (pending && (pending.trackId !== trackId || pending.roomCode !== roomCode)) pendingPlayback.current = null;
       const ownsPlayback = state.playbackDevice === undefined ? role === 'host' : state.playbackDevice?.socketId === socket.id;
-      if (ownsPlayback && pending?.roomCode === roomCode && pending.trackId === trackId) {
+      if (rejoining && ownsPlayback && pending?.roomCode === roomCode && pending.trackId === trackId) {
         if (pending.kind === 'ended') {
           socket.emit('player:state_change', { roomCode, trackId, state: 'ended', currentTime: 0, hostToken });
         } else {
           socket.emit('player:playback_error', { roomCode, trackId, trackTitle: pending.trackTitle });
         }
-      } else if (ownsPlayback && rejoining && !state.playbackDevice?.checkpoint && playbackStateRef.current?.trackId === trackId) {
+      } else if (ownsPlayback && rejoining && playbackStateRef.current?.trackId === trackId) {
         const { state, time } = playbackStateRef.current;
+        setCurrentTime(time);
+        setIsPlaying(state === 'playing');
         socket.emit('player:state_change', { roomCode, trackId, state, currentTime: time, hostToken });
       }
     });
 
     socket.on('host:display_token', setIssuedDisplayToken);
+    socket.on('player:display_lease', ({ validForMs }: { validForMs: number }) => {
+      setDisplayLeaseUntil(Date.now() + Math.max(0, validForMs - 2500));
+    });
     socket.on('player:device', (device: PlaybackDevice | null) => {
+      if (!joinedRef.current) return;
       setPlaybackDevice(device);
       setPlaybackCommand(null);
     });
@@ -156,6 +171,7 @@ export function usePartySocket({
 
     socket.on('track:now_playing', (data: { track: QueueItem | null; startedAt: number; isPlaying: boolean }) => {
       trackIdRef.current = data.track?.id ?? null;
+      if (pendingPlayback.current?.trackId !== trackIdRef.current) pendingPlayback.current = null;
       setCurrentTrack(data.track);
       setIsPlaying(data.isPlaying);
       setCurrentTime(0);
@@ -220,16 +236,32 @@ export function usePartySocket({
     });
 
     socket.on('error:message', (err: { code: string; message: string }) => {
-      if (!joinedRef.current) setJoinError(err.code);
+      if (!joinedRef.current && err.code === 'JOIN_ERROR' && socket.connected) {
+        clearTimeout(retryJoin);
+        retryJoin = setTimeout(joinRoom, 2000);
+        return;
+      }
+      if (!joinedRef.current) {
+        setJoinError(err.code);
+        setDisplayLeaseUntil(0);
+      }
       if (role !== 'display' || joinedRef.current) toast.error(err.message || 'An error occurred');
     });
 
     return () => {
+      clearTimeout(retryJoin);
+      clearInterval(heartbeat);
       socket.disconnect();
       joinedRef.current = false;
       socketRef.current = null;
     };
-  }, [roomCode, nickname, role, hostToken, displayToken]);
+  }, [roomCode, nickname, role, hostToken, displayToken, displaySessionId]);
+
+  useEffect(() => {
+    if (!displayLeaseUntil) return;
+    const timer = setTimeout(() => setDisplayLeaseUntil(0), Math.max(0, displayLeaseUntil - Date.now()));
+    return () => clearTimeout(timer);
+  }, [displayLeaseUntil]);
 
   const addToQueue = useCallback(
     (track: Omit<AddQueueItemPayload, 'roomCode'>) => {
@@ -271,13 +303,17 @@ export function usePartySocket({
   );
 
   const sendTimeUpdate = useCallback(
-    (time: number, totalDuration: number) => {
+    (time: number, totalDuration: number, persistPosition = false, playing?: boolean) => {
       const trackId = trackIdRef.current;
       const playbackState = playbackStateRef.current;
-      if (playbackState?.trackId === trackId) playbackState.time = time;
+      if (trackId && typeof playing === 'boolean') {
+        playbackStateRef.current = { trackId, state: playing ? 'playing' : 'paused', time };
+      } else if (playbackState?.trackId === trackId) {
+        playbackState.time = time;
+      }
       if (!joinedRef.current || !socketRef.current?.connected || !trackId) return;
       socketRef.current.emit('player:time_update', {
-        roomCode, trackId, currentTime: time, duration: totalDuration,
+        roomCode, trackId, currentTime: time, duration: totalDuration, persistPosition, isPlaying: playing,
       });
     },
     [roomCode],
@@ -286,10 +322,8 @@ export function usePartySocket({
   const notifyPlayerEnded = useCallback(() => {
     const trackId = trackIdRef.current;
     if (!trackId) return;
-    if (!joinedRef.current || !socketRef.current?.connected) {
-      pendingPlayback.current = { roomCode, trackId, kind: 'ended' };
-      return;
-    }
+    pendingPlayback.current = { roomCode, trackId, kind: 'ended' };
+    if (!joinedRef.current || !socketRef.current?.connected) return;
     socketRef.current.emit('player:state_change', {
       roomCode, trackId, state: 'ended', currentTime: 0, hostToken,
     });
@@ -299,10 +333,8 @@ export function usePartySocket({
     (trackTitle?: string) => {
       const trackId = trackIdRef.current;
       if (!trackId) return;
-      if (!joinedRef.current || !socketRef.current?.connected) {
-        pendingPlayback.current = { roomCode, trackId, trackTitle, kind: 'error' };
-        return;
-      }
+      pendingPlayback.current = { roomCode, trackId, trackTitle, kind: 'error' };
+      if (!joinedRef.current || !socketRef.current?.connected) return;
       socketRef.current.emit('player:playback_error', { roomCode, trackId, trackTitle });
     },
     [roomCode],
@@ -342,6 +374,8 @@ export function usePartySocket({
     playbackDevice,
     playbackCommand,
     issuedDisplayToken,
+    keepDisplayPlayer: role === 'display' && !joinError && displayLeaseUntil > Date.now() &&
+      playbackDevice?.socketId !== null && playbackDevice?.socketId === socketId,
     isPlaybackOwner: isConnected && (playbackDevice === undefined
       ? role === 'host'
       : playbackDevice?.socketId === socketId && playbackDevice !== null),

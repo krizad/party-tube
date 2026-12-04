@@ -14,6 +14,8 @@ model Room {
   title                String?
   status               String         @default("ACTIVE")
   currentQueueItemId   String?
+  displaySessionId     String?
+  displayLeaseUntil    DateTime?
   fairQueue            Boolean        @default(false)
   guestApproval        Boolean        @default(false)
   guestSeek            Boolean        @default(true)
@@ -40,6 +42,8 @@ model QueueItem {
   status            String    @default("PENDING")
   orderIndex        Int
   playedAt          DateTime?
+  playbackPosition  Float?
+  playbackPaused    Boolean?
   createdAt         DateTime  @default(now())
 
   @@index([roomId, status])

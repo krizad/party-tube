@@ -79,7 +79,11 @@ The Host can enable requester rotation, song approvals, Guest seeking, karaoke, 
 
 To run the TV separately, choose **Set up TV display** on the Host page and open the TV link on the device connected to the big screen. The TV plays the queue and shows karaoke lyrics. The Host page keeps the room settings, queue, and remote playback controls. The TV link grants display access only, and the room uses one playback device at a time. Closing the Host page leaves the connected TV running.
 
+During a short API outage the TV keeps playing within its current playback lease. Clients rejoin the same room automatically, and the TV reports its current position when it reconnects. If the song ends during the outage, the queue advances when the API returns. The API saves playback checkpoints about every eight seconds and after play, pause, and seek actions so a refreshed display can resume from the saved position.
+
 For existing databases, add the new columns before starting the updated API. Use `pnpm --filter @partytube/database db:push` for local SQLite. If Prisma's schema engine is unavailable, apply [the SQLite upgrade script](packages/database/prisma/upgrade-party-features.sqlite.sql) once to that database. For an existing MySQL or MariaDB deployment, apply [the MySQL upgrade script](packages/database/prisma/upgrade-party-features.mysql.sql) once.
+
+For restart recovery, apply [the MySQL restart recovery upgrade](packages/database/prisma/upgrade-restart-recovery.mysql.sql) once before starting this API version on an existing MySQL or MariaDB database. On SQLite, `db:push` applies the current schema, or apply [the SQLite restart recovery upgrade](packages/database/prisma/upgrade-restart-recovery.sqlite.sql) once after the first SQLite upgrade.
 
 ---
 

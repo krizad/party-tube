@@ -22,7 +22,10 @@ export function TvController({ device, track, connected, isPlaying, currentTime,
   const { t } = useTranslation();
   const [previewTime, setPreviewTime] = useState<number>();
   const pendingSeek = useRef<number | null>(null);
-  const available = connected && Boolean(device && track);
+  const available = connected && Boolean(device?.socketId && track);
+  const status = !connected ? 'tvConnecting'
+    : device?.role === 'display' ? (device.socketId ? 'tvConnected' : 'tvReconnecting')
+    : 'otherPlayerConnected';
   const commitSeek = () => {
     if (pendingSeek.current !== null) onSeek(pendingSeek.current);
     pendingSeek.current = null;
@@ -33,7 +36,7 @@ export function TvController({ device, track, connected, isPlaying, currentTime,
     <section className="space-y-4 rounded-2xl border border-party-glowBorder bg-party-card p-4 sm:p-5" aria-label={t('remotePlayback')}>
       <div className="flex items-center gap-2 text-sm text-party-neonCyan" role="status">
         <Monitor className="h-4 w-4" aria-hidden="true" />
-        {t(!connected ? 'tvConnecting' : device?.role === 'display' ? 'tvConnected' : 'otherPlayerConnected')}
+        {t(status)}
       </div>
       <h2 className="break-words text-lg font-semibold">{track?.title ?? t('waitingTitle')}</h2>
       {track && (

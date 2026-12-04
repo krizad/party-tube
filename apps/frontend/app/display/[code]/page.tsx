@@ -11,27 +11,42 @@ export default function DisplayPage() {
   const { t } = useTranslation();
   const params = useParams<{ code: string }>();
   const roomCode = params.code.toUpperCase();
+  const [displaySessionId, setDisplaySessionId] = useState<string>();
   const [token, setToken] = useState<string>();
   const [seekRequest, setSeekRequest] = useState<{ time: number } | null>(null);
   const onSeekCommand = useCallback((time: number) => setSeekRequest({ time }), []);
 
   useEffect(() => {
+    const key = `partytube_display_session_${roomCode}`;
+    const freshId = window.crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    try {
+      const id = sessionStorage.getItem(key) ?? freshId;
+      sessionStorage.setItem(key, id);
+      setDisplaySessionId(id);
+    } catch {
+      setDisplaySessionId(freshId);
+    }
     setToken(window.location.hash.slice(1));
-  }, []);
+  }, [roomCode]);
 
   const {
-    isConnected, isPlaybackOwner, playbackDevice, playbackCommand, joinError, currentTrack, queue,
+    isConnected, isPlaybackOwner, keepDisplayPlayer, roomState, playbackDevice, playbackCommand, joinError, currentTrack, queue,
     settings, notifyPlayerEnded, notifyPlaybackError, sendTimeUpdate, notifyPlayerState,
   } = usePartySocket({
     roomCode: token ? roomCode : '',
     nickname: 'TV Display',
     role: 'display',
     displayToken: token,
+    displaySessionId,
     onSeekCommand,
   });
 
+  const showPlayer = roomState?.displayLeaseRequired ? keepDisplayPlayer : isPlaybackOwner;
+  const checkpoint = playbackDevice?.checkpoint?.trackId === currentTrack?.id
+    ? playbackDevice?.checkpoint : roomState?.playbackDevice?.checkpoint;
+
   useEffect(() => {
-    if (!isPlaybackOwner || !navigator.wakeLock) return;
+    if (!showPlayer || !navigator.wakeLock) return;
     let lock: WakeLockSentinel | undefined;
     let disposed = false;
     let requesting = false;
@@ -55,7 +70,7 @@ export default function DisplayPage() {
       document.removeEventListener('visibilitychange', keepScreenOn);
       void lock?.release().catch(() => {});
     };
-  }, [isPlaybackOwner]);
+  }, [showPlayer]);
 
   const status = token === '' || joinError ? 'invalidTvLink' : isConnected ? 'tvStandby' : 'tvConnecting';
 
@@ -73,9 +88,10 @@ export default function DisplayPage() {
           <Maximize className="h-4 w-4" aria-hidden="true" /> {t('tvFullscreen')}
         </button>
       </header>
-      {isPlaybackOwner ? (
+      {showPlayer && !isConnected && <p role="status" className="text-sm text-gray-300">{t('tvConnecting')}</p>}
+      {showPlayer ? (
         <HostPlayer displayMode roomCode={roomCode} currentTrack={currentTrack} karaoke={settings.karaoke}
-          nextSinger={queue[0]?.singer} initialPlayback={playbackDevice?.checkpoint} playbackCommand={playbackCommand}
+          nextSinger={queue[0]?.singer} initialPlayback={checkpoint} playbackCommand={playbackCommand}
           seekRequest={seekRequest} onEnded={notifyPlayerEnded} onError={notifyPlaybackError}
           onTimeUpdate={sendTimeUpdate} onPlaybackState={notifyPlayerState} />
       ) : (

@@ -15,12 +15,14 @@ describe('PartyGateway room and playback state', () => {
   let getQueue: jest.Mock;
   let getCurrentTrack: jest.Mock;
   let findRoom: jest.Mock;
+  let writeCheckpoint: jest.Mock;
 
   beforeEach(async () => {
     advanceTrack = jest.fn().mockResolvedValue(null);
     skipTrack = jest.fn().mockResolvedValue(null);
     createSession = jest.fn();
     findRoom = jest.fn().mockResolvedValue(room);
+    writeCheckpoint = jest.fn().mockResolvedValue({ count: 1 });
     emitToRoom = jest.fn();
     getQueue = jest.fn().mockResolvedValue([]);
     getCurrentTrack = jest.fn().mockResolvedValue(null);
@@ -30,7 +32,8 @@ describe('PartyGateway room and playback state', () => {
         {
           provide: PrismaService,
           useValue: {
-            room: { findUnique: findRoom },
+            room: { findUnique: findRoom, updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+            queueItem: { updateMany: writeCheckpoint },
             guestSession: { create: createSession, deleteMany: jest.fn() },
           },
         },
@@ -195,6 +198,37 @@ describe('PartyGateway room and playback state', () => {
     await gateway.handleJoinRoom(socket, { roomCode: room.code, nickname: 'TV', role: 'display', displayToken: room.hostToken });
     expect(socket.join).not.toHaveBeenCalled();
     expect(socket.emit).toHaveBeenCalledWith('error:message', expect.objectContaining({ code: 'UNAUTHORIZED_DISPLAY' }));
+  });
+
+  it('loads a saved paused checkpoint and reserves the TV after startup', async () => {
+    const track = { id: 'playing', status: 'PLAYING', durationSeconds: 120, playbackPosition: 42, playbackPaused: true };
+    findRoom.mockResolvedValue({
+      ...room, displaySessionId: 'persisted-tv', displayLeaseUntil: new Date(Date.now() + 30_000),
+    });
+    getQueue.mockResolvedValue([track]);
+    await gateway.handleJoinRoom(socket, {
+      roomCode: room.code, nickname: 'Host', role: 'host', hostToken: room.hostToken,
+    });
+    expect(socket.emit).toHaveBeenCalledWith('room:state', expect.objectContaining({
+      currentTime: 42,
+      isPlaying: false,
+      playbackDevice: { socketId: null, role: 'display', checkpoint: { trackId: track.id, currentTime: 42, isPlaying: false } },
+    }));
+  });
+
+  it('throttles progress writes and immediately saves a seek for the same queue entry', async () => {
+    await gateway.handleJoinRoom(socket, {
+      roomCode: room.code, nickname: 'Host', role: 'host', hostToken: room.hostToken,
+    });
+    const progress = { roomCode: room.code, trackId: 'playing', duration: 120, isPlaying: false };
+    await gateway.handlePlayerTimeUpdate(socket, { ...progress, currentTime: 10 });
+    await gateway.handlePlayerTimeUpdate(socket, { ...progress, currentTime: 11 });
+    await gateway.handlePlayerTimeUpdate(socket, { ...progress, currentTime: 42, persistPosition: true });
+    expect(writeCheckpoint).toHaveBeenCalledTimes(2);
+    expect(writeCheckpoint).toHaveBeenLastCalledWith({
+      where: { id: 'playing', room: { code: room.code }, status: 'PLAYING' },
+      data: { playbackPosition: 42, playbackPaused: true },
+    });
   });
 
 });

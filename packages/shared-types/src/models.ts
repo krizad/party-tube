@@ -76,6 +76,7 @@ export interface RoomState {
   requests?: QueueItem[];
   skipVote?: SkipVote;
   playbackDevice?: PlaybackDevice | null;
+  displayLeaseRequired?: boolean;
   status: string;
 }
 
@@ -109,7 +110,7 @@ export interface PlaybackCheckpoint {
 }
 
 export interface PlaybackDevice {
-  socketId: string;
+  socketId: string | null;
   role: 'host' | 'display';
   checkpoint?: PlaybackCheckpoint;
 }

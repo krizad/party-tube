@@ -6,6 +6,7 @@ export interface JoinRoomPayload {
   role: ParticipantRole;
   hostToken?: string;
   displayToken?: string;
+  displaySessionId?: string;
 }
 
 export interface AddQueueItemPayload {
@@ -57,6 +58,8 @@ export interface PlayerSeekPayload {
 
 export interface PlayerTimeUpdatePayload {
   roomCode: string;
+  persistPosition?: boolean;
+  isPlaying?: boolean;
   trackId?: string;
   currentTime: number;
   duration: number;

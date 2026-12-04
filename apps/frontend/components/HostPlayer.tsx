@@ -26,7 +26,7 @@ interface HostPlayerProps {
   initialPlayback?: PlaybackCheckpoint;
   playbackCommand?: PlaybackCommand | null;
   onError?: (trackTitle?: string) => void;
-  onTimeUpdate?: (currentTime: number, duration: number) => void;
+  onTimeUpdate?: (currentTime: number, duration: number, persistPosition?: boolean, isPlaying?: boolean) => void;
   onPlaybackState?: (state: 'playing' | 'paused', time: number) => void;
   seekRequest?: { time: number } | null;
   roomCode: string;
@@ -60,15 +60,19 @@ export const HostPlayer: React.FC<HostPlayerProps> = ({
   const [isApiReady, setIsApiReady] = useState(false);
   const [isPlayerReady, setIsPlayerReady] = useState(false);
   const loadedTrackId = useRef<string | null>(null);
-  const playback = useRef({ currentTrack, onEnded, onSkip, onError, onPlaybackState, onTimeUpdate, volume, t });
+  const playback = useRef({ currentTrack, onEnded, onSkip, onError, onPlaybackState, onTimeUpdate, isPlaying, volume, t });
   const trackId = currentTrack?.id;
   const videoId = currentTrack?.videoId;
   const trackDuration = currentTrack?.durationSeconds ?? 0;
   const readPlayerTime = useCallback(() => playerRef.current?.getCurrentTime?.(), []);
 
   useEffect(() => {
-    playback.current = { currentTrack, onEnded, onSkip, onError, onPlaybackState, onTimeUpdate, volume, t };
-  }, [currentTrack, onEnded, onSkip, onError, onPlaybackState, onTimeUpdate, volume, t]);
+    initialCheckpoint.current = initialPlayback;
+  }, [initialPlayback]);
+
+  useEffect(() => {
+    playback.current = { currentTrack, onEnded, onSkip, onError, onPlaybackState, onTimeUpdate, isPlaying, volume, t };
+  }, [currentTrack, onEnded, onSkip, onError, onPlaybackState, onTimeUpdate, isPlaying, volume, t]);
 
   const checkpointKey = `partytube_playback_${roomCode}`;
   const savePosition = useCallback((id: string | null, time: number) => {
@@ -165,7 +169,7 @@ export const HostPlayer: React.FC<HostPlayerProps> = ({
         savePosition(loadedTrackId.current, cur);
         setDuration(dur);
         if (onTimeUpdate) {
-          onTimeUpdate(cur, dur);
+          onTimeUpdate(cur, dur, false, true);
         }
       }
     }, 1000);
@@ -310,7 +314,7 @@ export const HostPlayer: React.FC<HostPlayerProps> = ({
       }
       setCurrentTime(seekRequest.time);
       savePosition(loadedTrackId.current, seekRequest.time);
-      playback.current.onTimeUpdate?.(seekRequest.time, playerRef.current.getDuration() || playback.current.currentTrack?.durationSeconds || 0);
+      playback.current.onTimeUpdate?.(seekRequest.time, playerRef.current.getDuration() || playback.current.currentTrack?.durationSeconds || 0, true, playback.current.isPlaying);
     }
   }, [isPlayerReady, seekRequest, savePosition]);
 
@@ -382,7 +386,7 @@ export const HostPlayer: React.FC<HostPlayerProps> = ({
       playerRef.current.seekTo(time, true);
       setCurrentTime(time);
       savePosition(loadedTrackId.current, time);
-      onTimeUpdate?.(time, duration);
+      onTimeUpdate?.(time, duration, true, isPlaying);
     }
     setScrubValue(null);
     setIsScrubbing(false);

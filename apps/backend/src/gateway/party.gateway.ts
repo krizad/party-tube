@@ -30,6 +30,16 @@ import {
   defaultRoomSettings,
 } from '@partytube/shared-types';
 
+const DISPLAY_LEASE_MS = 60_000;
+const CHECKPOINT_INTERVAL_MS = 8_000;
+
+interface PlaybackState {
+  trackId?: string;
+  currentTime: number;
+  duration: number;
+  isPlaying: boolean;
+}
+
 @WebSocketGateway({
   cors: {
     origin: '*',
@@ -42,10 +52,13 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
   server: Server;
 
   private readonly logger = new Logger(PartyGateway.name);
-  private socketRoomMap = new Map<string, { roomCode: string; nickname: string; role: ParticipantRole }>();
+  private socketRoomMap = new Map<string, { roomCode: string; nickname: string; role: ParticipantRole; displaySessionId?: string }>();
   private readonly votes = new Map<string, { trackId: string; voters: Set<string> }>();
   private readonly pendingJoins = new Set<string>();
-  private readonly playback = new Map<string, { trackId?: string; currentTime: number; duration: number; isPlaying: boolean }>();
+  private readonly playback = new Map<string, PlaybackState>();
+  private readonly checkpointWrites = new Map<string, Promise<void>>();
+  private readonly lastCheckpoint = new Map<string, { trackId: string; time: number }>();
+  private readonly displayReservations = new Map<string, { sessionId: string; until: number; timer: NodeJS.Timeout }>();
   private roomMembers = new Map<string, Map<string, RoomMember>>();
 
   constructor(
@@ -70,6 +83,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (!members?.size) this.roomMembers.delete(roomCode);
     if (!members?.size) {
       this.playback.delete(roomCode);
+      this.lastCheckpoint.delete(roomCode);
     }
     const vote = this.votes.get(roomCode);
     if (vote?.voters.delete(client.id)) this.broadcastVote(roomCode);
@@ -84,16 +98,20 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
   }
 
-  private getPlaybackDevice(roomCode: string): PlaybackDevice | null {
+  private getPlaybackDevice(roomCode: string, fallback?: PlaybackState): PlaybackDevice | null {
     const members = Array.from(this.roomMembers.get(roomCode)?.values() ?? []);
-    const owner = members.find((member) => member.role === 'display') ??
-      members.find((member) => member.role === 'host');
-    if (!owner || owner.role === 'guest') return null;
+    const reservation = this.displayReservations.get(roomCode);
+    const reserved = reservation && reservation.until > Date.now();
+    const owner = reserved
+      ? members.find((member) => member.role === 'display' &&
+          this.socketRoomMap.get(member.socketId)?.displaySessionId === reservation.sessionId)
+      : members.find((member) => member.role === 'display') ?? members.find((member) => member.role === 'host');
+    if (owner?.role === 'guest' || (!owner && !reserved)) return null;
 
-    const state = this.playback.get(roomCode);
+    const state = fallback ?? this.playback.get(roomCode);
     return {
-      socketId: owner.socketId,
-      role: owner.role,
+      socketId: owner?.socketId ?? null,
+      role: owner?.role ?? 'display',
       checkpoint: state?.trackId ? {
         trackId: state.trackId,
         currentTime: state.currentTime,
@@ -102,7 +120,48 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     };
   }
 
-  private broadcastDeviceChange(roomCode: string, previousOwner?: string) {
+  private reserveDisplay(roomCode: string, sessionId: string, until: number) {
+    const previous = this.displayReservations.get(roomCode);
+    if (previous) clearTimeout(previous.timer);
+    const expire = () => {
+      this.displayReservations.delete(roomCode);
+      if (!this.roomMembers.has(roomCode)) return;
+      void this.broadcastRoomState(roomCode).catch((error) => {
+        this.logger.warn(`Could not refresh the room after the display lease expired: ${String(error)}`);
+      });
+    };
+    const timer = setTimeout(expire, Math.max(0, until - Date.now()));
+    timer.unref();
+    this.displayReservations.set(roomCode, { sessionId, until, timer });
+  }
+
+  private async renewDisplayLease(client: Socket, roomCode: string) {
+    const session = this.socketRoomMap.get(client.id);
+    if (session?.role !== 'display' || !session.displaySessionId || !this.isPlaybackDevice(client, roomCode)) return;
+
+    const previous = this.displayReservations.get(roomCode);
+    const now = new Date();
+    const until = now.getTime() + DISPLAY_LEASE_MS;
+    const result = await this.prisma.room.updateMany({
+      where: {
+        code: roomCode,
+        OR: [
+          { displaySessionId: session.displaySessionId },
+          { displayLeaseUntil: null },
+          { displayLeaseUntil: { lte: now } },
+        ],
+      },
+      data: { displaySessionId: session.displaySessionId, displayLeaseUntil: new Date(until) },
+    });
+    if (!result.count || !this.isPlaybackDevice(client, roomCode)) return;
+    this.reserveDisplay(roomCode, session.displaySessionId, until);
+    if (!previous) {
+      this.server.to(`room:${roomCode}`).emit('player:device', this.getPlaybackDevice(roomCode));
+    }
+    client.emit('player:display_lease', { validForMs: Math.max(0, until - Date.now()) });
+  }
+
+  private broadcastDeviceChange(roomCode: string, previousOwner?: string | null) {
     const device = this.getPlaybackDevice(roomCode);
     if (device?.socketId !== previousOwner) {
       this.server.to(`room:${roomCode}`).emit('player:device', device);
@@ -111,6 +170,30 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   private isPlaybackDevice(client: Socket, roomCode: string) {
     return this.getPlaybackDevice(roomCode)?.socketId === client.id;
+  }
+
+  private checkpointPlayback(roomCode: string, state: PlaybackState, flush: boolean): Promise<void> {
+    const trackId = state.trackId;
+    if (!trackId) return Promise.resolve();
+    const last = this.lastCheckpoint.get(roomCode);
+    const now = Date.now();
+    if (!flush && last?.trackId === trackId && now - last.time < CHECKPOINT_INTERVAL_MS) {
+      return Promise.resolve();
+    }
+    this.lastCheckpoint.set(roomCode, { trackId, time: now });
+    const before = this.checkpointWrites.get(roomCode) ?? Promise.resolve();
+    const write = before.then(async () => {
+      await this.prisma.queueItem.updateMany({
+        where: { id: trackId, room: { code: roomCode }, status: 'PLAYING' },
+        data: { playbackPosition: state.currentTime, playbackPaused: !state.isPlaying },
+      });
+    }).catch((error) => {
+      this.logger.warn(`Could not save playback for ${roomCode}: ${String(error)}`);
+    }).finally(() => {
+      if (this.checkpointWrites.get(roomCode) === write) this.checkpointWrites.delete(roomCode);
+    });
+    this.checkpointWrites.set(roomCode, write);
+    return write;
   }
 
   private displayToken(hostToken: string) {
@@ -140,7 +223,13 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const currentTrack = queue.find((item) => item.status === 'PLAYING') ?? null;
     const members = Array.from(this.roomMembers.get(roomCode)?.values() ?? []);
     const playback = this.playback.get(roomCode);
-    const matchingPlayback = currentTrack && playback?.trackId === currentTrack.id ? playback : undefined;
+    const storedPlayback = currentTrack && currentTrack.playbackPosition != null ? {
+      trackId: currentTrack.id,
+      currentTime: currentTrack.playbackPosition,
+      duration: currentTrack.durationSeconds,
+      isPlaying: currentTrack.playbackPaused !== true,
+    } : undefined;
+    const matchingPlayback = currentTrack && playback?.trackId === currentTrack.id ? playback : storedPlayback;
     const settings = this.roomSettings(room);
     const pending = queue.filter((item) => item.status === 'PENDING');
     return {
@@ -152,7 +241,8 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
       requests: queue.filter((item) => item.status === 'REQUESTED'),
       settings,
       skipVote: this.skipVote(roomCode, currentTrack?.id),
-      playbackDevice: this.getPlaybackDevice(roomCode),
+      playbackDevice: this.getPlaybackDevice(roomCode, matchingPlayback),
+      displayLeaseRequired: true,
       history,
       members,
       guestCount: members.length,
@@ -194,6 +284,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private announceTrack(roomCode: string, track: Awaited<ReturnType<QueueService['getNextTrack']>>) {
     if (track === undefined) return;
     this.playback.delete(roomCode);
+    this.lastCheckpoint.delete(roomCode);
     this.votes.delete(roomCode);
     this.broadcastVote(roomCode);
     this.server.to(`room:${roomCode}`).emit('track:now_playing', {
@@ -230,6 +321,11 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
         return;
       }
 
+      if (!this.displayReservations.has(roomCode) &&
+          room.displaySessionId && room.displayLeaseUntil && room.displayLeaseUntil.getTime() > Date.now()) {
+        this.reserveDisplay(roomCode, room.displaySessionId, room.displayLeaseUntil.getTime());
+      }
+
       const existing = this.socketRoomMap.get(client.id);
       if (existing) {
         if (existing.roomCode === roomCode && existing.role === payload.role) {
@@ -254,11 +350,14 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
       }
 
       const previousOwner = this.getPlaybackDevice(roomCode)?.socketId;
-      this.socketRoomMap.set(client.id, { roomCode, nickname, role });
+      const displaySessionId = isDisplay && typeof payload.displaySessionId === 'string' &&
+        /^[a-zA-Z0-9_-]{8,80}$/.test(payload.displaySessionId) ? payload.displaySessionId : isDisplay ? client.id : undefined;
+      this.socketRoomMap.set(client.id, { roomCode, nickname, role, displaySessionId });
       const members = this.roomMembers.get(roomCode) ?? new Map<string, RoomMember>();
       members.set(client.id, { socketId: client.id, nickname, role, isHost, joinedAt: Date.now() });
       this.roomMembers.set(roomCode, members);
       this.broadcastDeviceChange(roomCode, previousOwner);
+      if (isDisplay) await this.renewDisplayLease(client, roomCode);
 
       const state = await this.roomState(roomCode);
       if (!client.connected || !state) return;
@@ -526,6 +625,19 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
   }
 
+  @SubscribeMessage('player:display_heartbeat')
+  async handleDisplayHeartbeat(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: { roomCode: string },
+  ) {
+    if (typeof payload?.roomCode !== 'string') return;
+    try {
+      await this.renewDisplayLease(client, payload.roomCode.trim().toUpperCase());
+    } catch (error) {
+      this.logger.warn(`Could not renew the display: ${String(error)}`);
+    }
+  }
+
   @SubscribeMessage('player:control')
   handlePlayerControl(
     @ConnectedSocket() client: Socket,
@@ -534,7 +646,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
     if (!this.requireHostSession(client, roomCode)) return;
     const device = this.getPlaybackDevice(roomCode);
-    if (!device || typeof payload.trackId !== 'string' ||
+    if (!device?.socketId || typeof payload.trackId !== 'string' ||
         (payload.state !== 'playing' && payload.state !== 'paused')) return;
     this.server.to(device.socketId).emit('player:control_command', {
       trackId: payload.trackId,
@@ -558,7 +670,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       // Q1 (Option B): Broadcast seek command to Host TV player
       const device = this.getPlaybackDevice(roomCode);
-      if (!device) return;
+      if (!device?.socketId) return;
       this.server.to(device.socketId).emit('player:seek_command', {
         time: payload.time,
         trackId: payload.trackId,
@@ -584,11 +696,14 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const trackId = payload.trackId ?? previous?.trackId;
       const duration = payload.duration;
       const currentTime = duration > 0 ? Math.min(payload.currentTime, duration) : payload.currentTime;
-      this.playback.set(roomCode, {
+      const state = {
         trackId, currentTime, duration,
-        isPlaying: previous?.trackId === trackId ? previous?.isPlaying ?? true : true,
-      });
+        isPlaying: typeof payload.isPlaying === 'boolean' ? payload.isPlaying
+          : previous?.trackId === trackId ? previous?.isPlaying ?? true : true,
+      };
+      this.playback.set(roomCode, state);
       client.to(`room:${roomCode}`).emit('player:time_sync', { trackId, currentTime, duration });
+      await this.checkpointPlayback(roomCode, state, payload.persistPosition === true);
     } catch (err: any) {
       this.logger.error(`Player time update error: ${err.message}`);
     }
@@ -617,13 +732,15 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
             (payload.trackId && current.id !== payload.trackId)) return;
         const previous = this.playback.get(roomCode);
         const duration = previous?.trackId === current.id ? previous.duration : current.durationSeconds;
-        this.playback.set(roomCode, {
+        const state = {
           trackId: current.id, currentTime: payload.currentTime, duration,
           isPlaying: payload.state === 'playing',
-        });
+        };
+        this.playback.set(roomCode, state);
         this.server.to(`room:${roomCode}`).emit('player:sync', {
           trackId: current.id, state: payload.state, currentTime: payload.currentTime,
         });
+        await this.checkpointPlayback(roomCode, state, true);
       }
     } catch (err: any) {
       this.logger.error(`Player state change error: ${err.message}`);

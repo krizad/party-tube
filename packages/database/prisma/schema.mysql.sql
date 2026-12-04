@@ -9,6 +9,8 @@ CREATE TABLE IF NOT EXISTS `Room` (
     `title` VARCHAR(191) NULL,
     `status` VARCHAR(191) NOT NULL DEFAULT 'ACTIVE',
     `currentQueueItemId` VARCHAR(191) NULL,
+    `displaySessionId` VARCHAR(191) NULL,
+    `displayLeaseUntil` DATETIME(3) NULL,
     `fairQueue` BOOLEAN NOT NULL DEFAULT FALSE,
     `guestApproval` BOOLEAN NOT NULL DEFAULT FALSE,
     `guestSeek` BOOLEAN NOT NULL DEFAULT TRUE,
@@ -36,6 +38,8 @@ CREATE TABLE IF NOT EXISTS `QueueItem` (
     `status` VARCHAR(191) NOT NULL DEFAULT 'PENDING',
     `orderIndex` INTEGER NOT NULL,
     `playedAt` DATETIME(3) NULL,
+    `playbackPosition` DOUBLE NULL,
+    `playbackPaused` BOOLEAN NULL,
     `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
 
     INDEX `QueueItem_roomId_status_idx`(`roomId`, `status`),
