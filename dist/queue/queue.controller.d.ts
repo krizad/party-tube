@@ -5,6 +5,9 @@ export declare class QueueController {
     private readonly roomsService;
     constructor(queueService: QueueService, roomsService: RoomsService);
     getQueue(code: string): Promise<{
+        singer: string | null;
+        playbackPosition: number | null;
+        playbackPaused: boolean | null;
         id: string;
         title: string;
         status: string;
@@ -16,12 +19,12 @@ export declare class QueueController {
         channelTitle: string;
         durationSeconds: number;
         addedBy: string;
-        singer: string | null;
         playedAt: Date | null;
-        playbackPosition: number | null;
-        playbackPaused: boolean | null;
     }[]>;
     getCurrent(code: string): Promise<{
+        singer: string | null;
+        playbackPosition: number | null;
+        playbackPaused: boolean | null;
         id: string;
         title: string;
         status: string;
@@ -33,12 +36,12 @@ export declare class QueueController {
         channelTitle: string;
         durationSeconds: number;
         addedBy: string;
-        singer: string | null;
         playedAt: Date | null;
-        playbackPosition: number | null;
-        playbackPaused: boolean | null;
     }>;
     getHistory(code: string): Promise<{
+        singer: string | null;
+        playbackPosition: number | null;
+        playbackPaused: boolean | null;
         id: string;
         title: string;
         status: string;
@@ -50,9 +53,6 @@ export declare class QueueController {
         channelTitle: string;
         durationSeconds: number;
         addedBy: string;
-        singer: string | null;
         playedAt: Date | null;
-        playbackPosition: number | null;
-        playbackPaused: boolean | null;
     }[]>;
 }

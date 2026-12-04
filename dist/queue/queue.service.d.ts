@@ -19,6 +19,9 @@ export declare class QueueService {
     private readonly prisma;
     constructor(prisma: PrismaService);
     getQueue(roomId: string): Promise<{
+        singer: string | null;
+        playbackPosition: number | null;
+        playbackPaused: boolean | null;
         id: string;
         title: string;
         status: string;
@@ -30,12 +33,12 @@ export declare class QueueService {
         channelTitle: string;
         durationSeconds: number;
         addedBy: string;
-        singer: string | null;
         playedAt: Date | null;
-        playbackPosition: number | null;
-        playbackPaused: boolean | null;
     }[]>;
     getHistory(roomId: string, database?: Prisma.TransactionClient): Promise<{
+        singer: string | null;
+        playbackPosition: number | null;
+        playbackPaused: boolean | null;
         id: string;
         title: string;
         status: string;
@@ -47,12 +50,12 @@ export declare class QueueService {
         channelTitle: string;
         durationSeconds: number;
         addedBy: string;
-        singer: string | null;
         playedAt: Date | null;
-        playbackPosition: number | null;
-        playbackPaused: boolean | null;
     }[]>;
     getCurrentTrack(roomId: string): Promise<{
+        singer: string | null;
+        playbackPosition: number | null;
+        playbackPaused: boolean | null;
         id: string;
         title: string;
         status: string;
@@ -64,12 +67,12 @@ export declare class QueueService {
         channelTitle: string;
         durationSeconds: number;
         addedBy: string;
-        singer: string | null;
         playedAt: Date | null;
-        playbackPosition: number | null;
-        playbackPaused: boolean | null;
     }>;
     addTrack(roomId: string, input: AddTrackInput): Promise<{
+        singer: string | null;
+        playbackPosition: number | null;
+        playbackPaused: boolean | null;
         id: string;
         title: string;
         status: string;
@@ -81,14 +84,14 @@ export declare class QueueService {
         channelTitle: string;
         durationSeconds: number;
         addedBy: string;
-        singer: string | null;
         playedAt: Date | null;
-        playbackPosition: number | null;
-        playbackPaused: boolean | null;
     }>;
     restorePlaylist(roomId: string, tracks: AddTrackInput[], karaoke: boolean): Promise<number>;
     decideRequest(roomId: string, id: string, approved: boolean): Promise<void>;
     getNextTrack(roomId: string, expectedTrackId?: string | null): Promise<{
+        singer: string | null;
+        playbackPosition: number | null;
+        playbackPaused: boolean | null;
         id: string;
         title: string;
         status: string;
@@ -100,12 +103,12 @@ export declare class QueueService {
         channelTitle: string;
         durationSeconds: number;
         addedBy: string;
-        singer: string | null;
         playedAt: Date | null;
-        playbackPosition: number | null;
-        playbackPaused: boolean | null;
     }>;
     skipTrack(roomId: string, expectedTrackId?: string): Promise<{
+        singer: string | null;
+        playbackPosition: number | null;
+        playbackPaused: boolean | null;
         id: string;
         title: string;
         status: string;
@@ -117,15 +120,15 @@ export declare class QueueService {
         channelTitle: string;
         durationSeconds: number;
         addedBy: string;
-        singer: string | null;
         playedAt: Date | null;
-        playbackPosition: number | null;
-        playbackPaused: boolean | null;
     }>;
     removeTrack(roomId: string, queueItemId: string, actor: {
         isHost: boolean;
         nickname: string;
     }): Promise<{
+        singer: string | null;
+        playbackPosition: number | null;
+        playbackPaused: boolean | null;
         id: string;
         title: string;
         status: string;
@@ -137,12 +140,12 @@ export declare class QueueService {
         channelTitle: string;
         durationSeconds: number;
         addedBy: string;
-        singer: string | null;
         playedAt: Date | null;
-        playbackPosition: number | null;
-        playbackPaused: boolean | null;
     }>;
     reorderQueue(roomId: string, sourceIndex: number, destinationIndex: number): Promise<{
+        singer: string | null;
+        playbackPosition: number | null;
+        playbackPaused: boolean | null;
         id: string;
         title: string;
         status: string;
@@ -154,10 +157,7 @@ export declare class QueueService {
         channelTitle: string;
         durationSeconds: number;
         addedBy: string;
-        singer: string | null;
         playedAt: Date | null;
-        playbackPosition: number | null;
-        playbackPaused: boolean | null;
     }[]>;
     private promoteNextTrack;
     private writeQueue;

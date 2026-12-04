@@ -8,13 +8,15 @@ var __decorate = (this && this.__decorate) || function (decorators, target, key,
 var __metadata = (this && this.__metadata) || function (k, v) {
     if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
 };
+var HealthController_1;
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.HealthController = void 0;
 const common_1 = require("@nestjs/common");
 const prisma_service_1 = require("../prisma/prisma.service");
-let HealthController = class HealthController {
+let HealthController = HealthController_1 = class HealthController {
     constructor(prisma) {
         this.prisma = prisma;
+        this.logger = new common_1.Logger(HealthController_1.name);
     }
     async check() {
         const start = Date.now();
@@ -25,12 +27,15 @@ let HealthController = class HealthController {
             databaseStatus = 'connected';
             latencyMs = Date.now() - start;
         }
-        catch {
+        catch (error) {
+            this.logger.error('[HEALTH] Database connectivity check failed', error);
             databaseStatus = 'disconnected';
         }
+        const schema = this.prisma.getSchemaStatus();
         const memory = process.memoryUsage();
+        const isHealthy = databaseStatus === 'connected' && schema.status !== 'error';
         return {
-            status: databaseStatus === 'connected' ? 'ok' : 'degraded',
+            status: isHealthy ? 'ok' : 'degraded',
             service: 'partytube-api',
             environment: process.env.NODE_ENV || 'development',
             nodeVersion: process.version,
@@ -40,6 +45,7 @@ let HealthController = class HealthController {
             database: {
                 status: databaseStatus,
                 latencyMs,
+                schema: schema.status,
             },
             memory: {
                 rssMb: Math.round(memory.rss / 1024 / 1024),
@@ -56,7 +62,7 @@ __decorate([
     __metadata("design:paramtypes", []),
     __metadata("design:returntype", Promise)
 ], HealthController.prototype, "check", null);
-exports.HealthController = HealthController = __decorate([
+exports.HealthController = HealthController = HealthController_1 = __decorate([
     (0, common_1.Controller)(['health', 'api/health']),
     __metadata("design:paramtypes", [prisma_service_1.PrismaService])
 ], HealthController);
