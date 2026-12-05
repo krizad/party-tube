@@ -74,10 +74,10 @@ export function usePartySocket({
   useEffect(() => {
     if (!roomCode || !nickname) return;
 
-    const isLocal = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+    // Default socket.io transports (polling -> websocket upgrade). The old
+    // polling-only workaround for Plesk is gone: Traefik on Dokploy proxies
+    // websocket upgrades natively.
     const socket: Socket = io(WS_URL, {
-      transports: isLocal ? ['websocket', 'polling'] : ['polling'],
-      upgrade: isLocal,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,
       reconnectionDelayMax: 8000,

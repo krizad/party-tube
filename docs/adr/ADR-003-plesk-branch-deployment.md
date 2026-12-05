@@ -1,6 +1,7 @@
 # ADR-003: Plesk Backend Deployment via dist-plesk Branch
 
 ## Status
+Superseded by Dokploy Docker deployment (`https://partytube.krida.cloud`, VPS Hostinger) — see ADR (Dokploy). The `dist-plesk` pipeline and `.github/workflows/deploy.yml` were removed when the backend moved to Dokploy.
 Accepted (Pattern from `kz-game-hub`)
 
 ## Context
