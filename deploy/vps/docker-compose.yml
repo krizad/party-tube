@@ -1,0 +1,53 @@
+services:
+  backend:
+    image: ${BACKEND_IMAGE:-ghcr.io/krizad/party-tube-backend:latest}
+    container_name: partytube-backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: ${PORT:-3001}
+      LOG_TO_FILE: ${LOG_TO_FILE:-false}
+    expose:
+      - '3001'
+    networks:
+      - partytube-net
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '5'
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: partytube-caddy
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    environment:
+      API_DOMAIN: ${API_DOMAIN:-partytube-api.krida.cloud}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - partytube-net
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  partytube-net:
+    driver: bridge

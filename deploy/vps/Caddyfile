@@ -1,0 +1,15 @@
+{$API_DOMAIN:partytube-api.krida.cloud} {
+	encode zstd gzip
+
+	reverse_proxy backend:3001 {
+		health_uri /health
+		health_interval 30s
+		health_timeout 5s
+	}
+
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+	}
+}
