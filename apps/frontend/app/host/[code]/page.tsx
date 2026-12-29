@@ -118,6 +118,7 @@ export default function HostPage() {
               initialPlayback={playbackDevice?.checkpoint}
               playbackCommand={playbackCommand}
               karaoke={settings.karaoke}
+              hasNext={queue.length > 0 || Boolean(roomState?.autoDj)}
               nextSinger={queue[0]?.singer || queue[0]?.addedBy}
               onEnded={notifyPlayerEnded}
               onSkip={skipTrack}

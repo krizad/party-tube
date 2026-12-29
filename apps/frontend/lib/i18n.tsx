@@ -6,6 +6,10 @@ export type Language = 'th' | 'en';
 
 export const translations = {
   th: {
+    skipAfterError: 'จะข้ามเพลงในอีก {seconds} วินาที',
+    keepTrack: 'ไม่ข้าม',
+    mediaSkipped: 'เล่นเพลงเดิมต่อไม่ได้ จึงข้ามไปเพลงถัดไป',
+    openYoutube: 'เปิดใน YouTube',
     interrupted: 'การเล่น YouTube สะดุด ลองเล่นต่อจากจุดเดิมได้เลย',
     switchLight: 'เปลี่ยนเป็นโหมดสว่าง',
     switchDark: 'เปลี่ยนเป็นโหมดมืด',
@@ -240,6 +244,10 @@ export const translations = {
     unembeddableToast: 'วิดีโอนี้ไม่สามารถเล่นผ่าน Embed ได้ ระบบกำลังข้ามไปเพลงถัดไป...',
   },
   en: {
+    skipAfterError: 'Skipping in {seconds} seconds',
+    keepTrack: 'Keep this song',
+    mediaSkipped: 'Playback could not resume. Skipping to the next song.',
+    openYoutube: 'Open in YouTube',
     interrupted: 'YouTube playback was interrupted. Resume from the last position.',
     switchLight: 'Switch to light mode',
     switchDark: 'Switch to dark mode',

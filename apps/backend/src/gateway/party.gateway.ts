@@ -885,7 +885,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @SubscribeMessage('player:playback_error')
   async handlePlaybackError(
     @ConnectedSocket() client: Socket,
-    @MessageBody() payload: { roomCode: string; trackTitle?: string; trackId?: string },
+    @MessageBody() payload: { roomCode: string; trackTitle?: string; trackId?: string; interrupted?: boolean },
   ) {
     try {
       const roomCode = payload.roomCode?.trim().toUpperCase();
@@ -898,8 +898,9 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const nextTrack = await this.queueService.skipTrack(room.id, payload.trackId);
       if (nextTrack === undefined) return;
       this.server.to(`room:${roomCode}`).emit('error:message', {
-        code: 'UNEMBEDDABLE_VIDEO',
-        message: `Video "${payload.trackTitle || 'Track'}" is restricted from embed playback. Auto-skipping to next song...`,
+        code: payload.interrupted ? 'PLAYBACK_INTERRUPTED' : 'UNEMBEDDABLE_VIDEO',
+        message: payload.interrupted ? 'Could not resume playback. Skipping to the next song.' :
+          `Video "${payload.trackTitle || 'Track'}" is restricted from embed playback. Auto-skipping to next song...`,
       });
 
       // Try the next fallback, but stop after one failed pass through the playlist.

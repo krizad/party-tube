@@ -48,7 +48,7 @@ export function usePartySocket({
   const joinedRef = useRef(false);
   const trackIdRef = useRef<string | null>(null);
   const playbackStateRef = useRef<{ trackId: string; state: 'playing' | 'paused'; time: number } | null>(null);
-  const pendingPlayback = useRef<{ roomCode: string; trackId: string; trackTitle?: string; kind: 'ended' | 'error' } | null>(null);
+  const pendingPlayback = useRef<{ roomCode: string; trackId: string; trackTitle?: string; interrupted?: boolean; kind: 'ended' | 'error' } | null>(null);
   const [isConnected, setIsConnected] = useState(false);
   const [displayLeaseUntil, setDisplayLeaseUntil] = useState(0);
   const [playbackDevice, setPlaybackDevice] = useState<PlaybackDevice | null>();
@@ -150,7 +150,7 @@ export function usePartySocket({
         if (pending.kind === 'ended') {
           socket.emit('player:state_change', { roomCode, trackId, state: 'ended', currentTime: 0, hostToken });
         } else {
-          socket.emit('player:playback_error', { roomCode, trackId, trackTitle: pending.trackTitle });
+          socket.emit('player:playback_error', { roomCode, trackId, trackTitle: pending.trackTitle, interrupted: pending.interrupted });
         }
       } else if (ownsPlayback && rejoining && playbackStateRef.current?.trackId === trackId) {
         const { state, time } = playbackStateRef.current;
@@ -280,7 +280,8 @@ export function usePartySocket({
         setDisplayLeaseUntil(0);
       }
       if (!joinedRef.current) return;
-      const message = err.code === 'UNEMBEDDABLE_VIDEO' ? 'unembeddableToast'
+      const message = err.code === 'PLAYBACK_INTERRUPTED' ? 'mediaSkipped'
+        : err.code === 'UNEMBEDDABLE_VIDEO' ? 'unembeddableToast'
         : err.code === 'UNDO_ERROR' ? 'undoFail'
         : err.message?.includes('maximum quota') ? 'limit'
         : err.message?.includes('already in the queue') ? 'alreadyQueued' : 'failed';
@@ -382,12 +383,12 @@ export function usePartySocket({
   }, [roomCode, hostToken]);
 
   const notifyPlaybackError = useCallback(
-    (trackTitle?: string) => {
+    (trackTitle?: string, interrupted = false) => {
       const trackId = trackIdRef.current;
       if (!trackId) return;
-      pendingPlayback.current = { roomCode, trackId, trackTitle, kind: 'error' };
+      pendingPlayback.current = { roomCode, trackId, trackTitle, interrupted, kind: 'error' };
       if (!joinedRef.current || !socketRef.current?.connected) return;
-      socketRef.current.emit('player:playback_error', { roomCode, trackId, trackTitle });
+      socketRef.current.emit('player:playback_error', { roomCode, trackId, trackTitle, interrupted });
     },
     [roomCode],
   );

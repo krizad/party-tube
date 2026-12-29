@@ -160,6 +160,13 @@ describe('PartyGateway room and playback state', () => {
     expect(skipTrack).toHaveBeenCalledWith(room.id, undefined);
   });
 
+  it('reports repeated media failures separately from embed restrictions', async () => {
+    await gateway.handleJoinRoom(socket, { roomCode: room.code, nickname: 'Host', role: 'host', hostToken: room.hostToken });
+    await gateway.handlePlaybackError(socket, { roomCode: room.code, trackId: 'interrupted', interrupted: true });
+    expect(skipTrack).toHaveBeenCalledWith(room.id, 'interrupted');
+    expect(emitToRoom).toHaveBeenCalledWith('error:message', expect.objectContaining({ code: 'PLAYBACK_INTERRUPTED' }));
+  });
+
   it('rejects playback notifications from a guest', async () => {
     await gateway.handleJoinRoom(socket, { roomCode: room.code, nickname: 'Guest', role: 'guest' });
     await gateway.handlePlayerStateChange(socket, {

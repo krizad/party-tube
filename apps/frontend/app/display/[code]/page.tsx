@@ -100,7 +100,7 @@ export default function DisplayPage() {
       {showPlayer ? (
         <HostPlayer ref={playerRef} displayMode roomCode={roomCode} currentTrack={currentTrack} karaoke={settings.karaoke}
           title={roomState?.title} reaction={reaction} showQr={showTvQr}
-          nextSinger={queue[0]?.singer || queue[0]?.addedBy} initialPlayback={checkpoint} playbackCommand={playbackCommand}
+          hasNext={queue.length > 0 || Boolean(roomState?.autoDj)} nextSinger={queue[0]?.singer || queue[0]?.addedBy} initialPlayback={checkpoint} playbackCommand={playbackCommand}
           seekRequest={seekRequest} onEnded={notifyPlayerEnded} onError={notifyPlaybackError}
           onTimeUpdate={sendTimeUpdate} onPlaybackState={notifyPlayerState} />
       ) : (

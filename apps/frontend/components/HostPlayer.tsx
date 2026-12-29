@@ -24,13 +24,14 @@ export interface HostPlayerHandle {
 interface HostPlayerProps {
   currentTrack: QueueItem | null;
   nextSinger?: string | null;
+  hasNext?: boolean;
   karaoke?: boolean;
   onEnded: () => void;
   onSkip?: () => void;
   displayMode?: boolean;
   initialPlayback?: PlaybackCheckpoint;
   playbackCommand?: PlaybackCommand | null;
-  onError?: (trackTitle?: string) => void;
+  onError?: (trackTitle?: string, interrupted?: boolean) => void;
   onTimeUpdate?: (currentTime: number, duration: number, persistPosition?: boolean, isPlaying?: boolean) => void;
   onPlaybackState?: (state: 'playing' | 'paused', time: number) => void;
   seekRequest?: { time: number } | null;
@@ -43,6 +44,7 @@ interface HostPlayerProps {
 export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   currentTrack,
   nextSinger,
+  hasNext = false,
   karaoke,
   onEnded,
   onSkip,
@@ -70,6 +72,8 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   const [isPlaying, setIsPlaying] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [playbackFailed, setPlaybackFailed] = useState(false);
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const paused = useRef(false);
   const lastPosition = useRef(0);
   const retryPosition = useRef<number | undefined>(undefined);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
@@ -178,6 +182,8 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   }, []);
 
   useEffect(() => {
+    paused.current = false;
+    setCountdown(null);
     lastPosition.current = 0;
     retryPosition.current = undefined;
     setPlaybackFailed(false);
@@ -188,10 +194,27 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     const player = playerRef.current;
     if (!track || track.id !== loadedTrackId.current || !player) return;
     const startSeconds = lastPosition.current;
+    paused.current = false;
+    setCountdown(null);
     retryPosition.current = startSeconds;
     setPlaybackFailed(false);
     player.loadVideoById({ videoId: track.videoId, startSeconds });
   }, []);
+
+  // Never advance a deliberately paused song or discard the last song in a room.
+  useEffect(() => {
+    if (!trackId || !hasNext || !playbackFailed || countdown === null) return;
+    if (countdown === 0) {
+      const latest = playback.current;
+      if (latest.currentTrack?.id === trackId && !paused.current) {
+        latest.onError?.(latest.currentTrack.title, true);
+      }
+      setCountdown(null);
+      return;
+    }
+    const timer = setTimeout(() => setCountdown(countdown - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [countdown, hasNext, playbackFailed, trackId]);
 
   // Periodic time polling while playing
   useEffect(() => {
@@ -265,6 +288,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
               if (checkpoint.isPlaying) {
                 event.target.loadVideoById(position);
               } else {
+                paused.current = true;
                 event.target.cueVideoById(position);
               }
               return;
@@ -297,6 +321,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
               savePosition(loadedTrackId.current, 0);
               latest.onEnded();
             } else if (event.data === 1) {
+              paused.current = false;
               setPlaybackFailed(false);
               setIsPlaying(true);
               setAutoplayBlocked(false);
@@ -304,6 +329,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
               setDuration(dur);
               latest.onPlaybackState?.('playing', event.target.getCurrentTime());
             } else if (event.data === 2) {
+              paused.current = true;
               setIsPlaying(false);
               const time = event.target.getCurrentTime();
               lastPosition.current = time;
@@ -321,10 +347,11 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             if (event.data === 5) {
               setIsPlaying(false);
               const time = lastPosition.current;
-              if (latest.isPlaying && (retryPosition.current === undefined || time >= retryPosition.current + 10)) {
+              if (!paused.current && (retryPosition.current === undefined || time >= retryPosition.current + 10)) {
                 retryVideo();
               } else {
                 setPlaybackFailed(true);
+                setCountdown(paused.current ? null : 15);
                 latest.onPlaybackState?.('paused', time);
               }
               return;
@@ -381,6 +408,8 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
       if (playbackFailed) retryVideo();
       else playerRef.current.playVideo();
     } else {
+      paused.current = true;
+      setCountdown(null);
       playerRef.current.pauseVideo();
     }
   }, [isPlayerReady, playbackCommand, playbackFailed, retryVideo]);
@@ -455,10 +484,16 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
         </div>
 
         {playbackFailed && currentTrack && (
-          <div className="absolute inset-0 z-20 grid place-content-center justify-items-center gap-3 bg-black/80 p-4 text-center text-white">
-            <p role="status">{t('interrupted')}</p>
+          <div className="absolute inset-0 z-20 flex flex-col items-center gap-2 overflow-y-auto bg-black/90 px-3 py-4 text-center text-white">
+            <p role="status" className="mt-auto">{t('interrupted')}</p>
+            {hasNext && countdown !== null && <p className="text-sm">{t('skipAfterError', { seconds: countdown })}</p>}
             <button type="button" className="primary" onClick={retryVideo}>{t('resumePlayback', { time: formatDuration(lastPosition.current) })}</button>
-            {onSkip && <button type="button" className="secondary" onClick={onSkip}>{t('skipPlayback')}</button>}
+            <div className="mb-auto flex flex-wrap items-center justify-center gap-2">
+              {hasNext && countdown !== null && <button type="button" className="secondary" onClick={() => setCountdown(null)}>{t('keepTrack')}</button>}
+              {onSkip && <button type="button" className="secondary" onClick={onSkip}>{t('skipPlayback')}</button>}
+              <a className="secondary" href={`https://www.youtube.com/watch?v=${encodeURIComponent(currentTrack.videoId)}&t=${Math.floor(lastPosition.current)}s`}
+                target="_blank" rel="noopener noreferrer" onClick={() => setCountdown(null)}>{t('openYoutube')}</a>
+            </div>
           </div>
         )}
 
