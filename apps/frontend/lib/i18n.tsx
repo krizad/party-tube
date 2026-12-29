@@ -6,6 +6,7 @@ export type Language = 'th' | 'en';
 
 export const translations = {
   th: {
+    interrupted: 'การเล่น YouTube สะดุด ลองเล่นต่อจากจุดเดิมได้เลย',
     switchLight: 'เปลี่ยนเป็นโหมดสว่าง',
     switchDark: 'เปลี่ยนเป็นโหมดมืด',
     hero: "วันนี้อยากฟังเพลงอะไร?",
@@ -239,6 +240,7 @@ export const translations = {
     unembeddableToast: 'วิดีโอนี้ไม่สามารถเล่นผ่าน Embed ได้ ระบบกำลังข้ามไปเพลงถัดไป...',
   },
   en: {
+    interrupted: 'YouTube playback was interrupted. Resume from the last position.',
     switchLight: 'Switch to light mode',
     switchDark: 'Switch to dark mode',
     hero: "What’s playing tonight?",

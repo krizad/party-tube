@@ -1,3 +1,4 @@
+import { Innertube } from 'youtubei.js';
 import { YoutubeService } from './youtube.service';
 
 // Mock Innertube so unit tests run fast and isolated without network calls
@@ -19,6 +20,25 @@ describe('YoutubeService', () => {
 
   beforeEach(() => {
     service = new YoutubeService();
+  });
+
+  it('resolves a pasted URL using the exact search result, including duration', async () => {
+    const yt = await Innertube.create();
+    (yt.search as jest.Mock).mockResolvedValueOnce({ results: [
+      { type: 'Video', id: 'differentID', title: 'Unrelated' },
+      { type: 'Video', id: 'K4DyBUG242c', title: 'On & On', author: { name: 'NCS' }, duration: { text: '3:28' } },
+    ] });
+    const { results } = await service.search('https://youtu.be/K4DyBUG242c?t=10');
+    expect(results).toEqual([expect.objectContaining({ title: 'On & On', channelTitle: 'NCS', durationSeconds: 208 })]);
+    expect(yt.getInfo).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the requested ID when the video is unlisted', async () => {
+    const yt = await Innertube.create();
+    (yt.search as jest.Mock).mockResolvedValueOnce({ results: [{ type: 'Video', id: 'differentID', title: 'Another song' }] });
+    (yt.getInfo as jest.Mock).mockResolvedValueOnce({ basic_info: { title: 'Unlisted', duration: 95 } });
+    const { results } = await service.search('https://www.youtube.com/watch?v=K4DyBUG242c');
+    expect(results[0]).toMatchObject({ videoId: 'K4DyBUG242c', title: 'Unlisted', duration: '1:35' });
   });
 
   it('should identify YouTube URLs correctly', () => {

@@ -1,3 +1,4 @@
+import { NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Server, Socket } from 'socket.io';
 import { PrismaService } from '../prisma/prisma.service';
@@ -42,6 +43,7 @@ describe('PartyGateway room and playback state', () => {
         {
           provide: QueueService,
           useValue: {
+            decideRequest: jest.fn().mockRejectedValue(new NotFoundException()),
             reorderQueue,
             getCurrentTrack,
             getQueue,
@@ -63,6 +65,26 @@ describe('PartyGateway room and playback state', () => {
       emit: jest.fn(),
       to: jest.fn().mockReturnValue(roomChannel),
     } as unknown as Socket;
+  });
+
+  it('refreshes the queue when another moderator already handled a request', async () => {
+    await gateway.handleJoinRoom(socket, { roomCode: room.code, nickname: 'Host', role: 'host', hostToken: room.hostToken });
+    emitToRoom.mockClear();
+    await gateway.handleRequestDecision(socket, { roomCode: room.code, queueItemId: 'handled', approved: true });
+    expect(emitToRoom).toHaveBeenCalledWith('room:state', expect.objectContaining({ requests: [] }));
+    expect(socket.emit).not.toHaveBeenCalledWith('error:message', expect.anything());
+  });
+
+  it('does not overwrite a new queue with an older concurrent read', async () => {
+    let resolveOld!: (value: unknown[]) => void;
+    getQueue.mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve; }));
+    const older = gateway['broadcastRoomState'](room.code);
+    await gateway['broadcastRoomState'](room.code);
+    resolveOld([{ id: 'old', status: 'REQUESTED' }]);
+    await older;
+    const states = emitToRoom.mock.calls.filter(([event]) => event === 'room:state');
+    expect(states).toHaveLength(1);
+    expect(states[0][1].requests).toEqual([]);
   });
 
   it('keeps requester identity through renames and never publishes the guest key', async () => {

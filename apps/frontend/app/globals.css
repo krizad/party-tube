@@ -220,17 +220,18 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 .join-code svg { width: min(100%, 210px); height: auto; border-radius: .7rem; }
 .join-code span { font-size: 1.85rem; }
 .stage { position: relative; display: flex; flex-direction: column; justify-content: center; }
-.stage:fullscreen { background: var(--canvas); width: 100vw; height: 100dvh; }
-.stage:fullscreen .stage-video { flex: 1; min-height: 0; border: 0; border-radius: 0; }
+.stage:is(:fullscreen, .expanded) { background: var(--canvas); width: 100vw; height: 100dvh; }
+.stage:is(:fullscreen, .expanded) .stage-video { flex: 1; min-height: 0; border: 0; border-radius: 0; }
+.stage.expanded { position: fixed; inset: 0; z-index: 60; margin: 0 !important; }
 .stage .stage-video { container-type: size; }
-.tv-stage.singing:not(:fullscreen):has(.singers) .stage-video { max-height: max(120px, calc(100dvh - 16rem)); }
-.stage:fullscreen .stage-video { max-height: none; }
-.stage:fullscreen section { margin: 0; border: none; border-radius: 0; }
-.stage:fullscreen section p:first-child { font-size: clamp(1.15rem, 4.5vh, 4.5rem); line-height: 1.4; }
-.stage:fullscreen section p + p { font-size: clamp(1rem, 3.3vh, 3.5rem); }
+.tv-stage.singing:not(:fullscreen):not(.expanded):has(.singers) .stage-video { max-height: max(120px, calc(100dvh - 16rem)); }
+.stage:is(:fullscreen, .expanded) .stage-video { max-height: none; }
+.stage:is(:fullscreen, .expanded) section { margin: 0; border: none; border-radius: 0; }
+.stage:is(:fullscreen, .expanded) section p:first-child { font-size: clamp(1.15rem, 4.5vh, 4.5rem); line-height: 1.4; }
+.stage:is(:fullscreen, .expanded) section p + p { font-size: clamp(1rem, 3.3vh, 3.5rem); }
 .stage .exit-stage { display: none; }
-.stage:fullscreen .exit-stage { display: grid; position: absolute; z-index: 31; top: 12px; right: 12px; background: #0009; color: white; }
-.stage:fullscreen .stage-video .pointer-events-none { padding-right: 4rem; }
+.stage:is(:fullscreen, .expanded) .exit-stage { display: grid; position: absolute; z-index: 31; top: 12px; right: 12px; background: #0009; color: white; }
+.stage:is(:fullscreen, .expanded) .stage-video .pointer-events-none { padding-right: 4rem; }
 .singers { display: flex; justify-content: space-between; gap: 1rem; padding: .6rem 1rem; color: var(--ink); font-size: clamp(.85rem, 1.3vw, 1.6rem); }
 .waiting-screen {
   position: absolute; inset: 0; z-index: 21; pointer-events: none;

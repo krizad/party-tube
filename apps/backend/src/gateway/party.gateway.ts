@@ -9,7 +9,7 @@ import {
 } from '@nestjs/websockets';
 import { randomUUID, createHmac, timingSafeEqual } from 'node:crypto';
 import { Server, Socket } from 'socket.io';
-import { HttpException, Logger } from '@nestjs/common';
+import { HttpException, Logger, NotFoundException } from '@nestjs/common';
 import { requesterKey, fairQueueOrder, QueueService } from '../queue/queue.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -259,9 +259,19 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     };
   }
 
+  private readonly pendingBroadcasts = new Map<string, symbol>();
+
   private async broadcastRoomState(roomCode: string) {
-    const state = await this.roomState(roomCode);
-    if (!state) return;
+    // Concurrent approvals can finish reading the database out of order.
+    const ticket = Symbol();
+    this.pendingBroadcasts.set(roomCode, ticket);
+    let state;
+    try {
+      state = await this.roomState(roomCode);
+      if (!state || this.pendingBroadcasts.get(roomCode) !== ticket) return;
+    } finally {
+      if (this.pendingBroadcasts.get(roomCode) === ticket) this.pendingBroadcasts.delete(roomCode);
+    }
     const channel = this.server.to(`room:${roomCode}`);
     channel.emit('room:state', state);
     channel.emit('queue:updated', state.queue);
@@ -555,6 +565,11 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
       }
       await this.broadcastRoomState(roomCode);
     } catch (error) {
+      if (error instanceof NotFoundException) {
+        // Another moderator already handled it. Reconcile the list for everyone.
+        await this.broadcastRoomState(roomCode);
+        return;
+      }
       client.emit('error:message', {
         code: 'REQUEST_ERROR',
         message: error instanceof HttpException ? error.message : 'Could not update song request',

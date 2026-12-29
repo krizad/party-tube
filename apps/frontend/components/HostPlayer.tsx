@@ -68,6 +68,10 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     return () => clearTimeout(timer);
   }, [reaction]);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [playbackFailed, setPlaybackFailed] = useState(false);
+  const lastPosition = useRef(0);
+  const retryPosition = useRef<number | undefined>(undefined);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [resumeAt, setResumeAt] = useState<number | null>(null);
   const [isApiReady, setIsApiReady] = useState(false);
@@ -173,6 +177,22 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     player?.destroy?.();
   }, []);
 
+  useEffect(() => {
+    lastPosition.current = 0;
+    retryPosition.current = undefined;
+    setPlaybackFailed(false);
+  }, [trackId]);
+
+  const retryVideo = useCallback(() => {
+    const track = playback.current.currentTrack;
+    const player = playerRef.current;
+    if (!track || track.id !== loadedTrackId.current || !player) return;
+    const startSeconds = lastPosition.current;
+    retryPosition.current = startSeconds;
+    setPlaybackFailed(false);
+    player.loadVideoById({ videoId: track.videoId, startSeconds });
+  }, []);
+
   // Periodic time polling while playing
   useEffect(() => {
     if (!isPlaying) return;
@@ -181,6 +201,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
       if (playerRef.current && playerRef.current.getCurrentTime) {
         const cur = Math.floor(playerRef.current.getCurrentTime() || 0);
         const dur = Math.floor(playerRef.current.getDuration() || trackDuration);
+        lastPosition.current = cur;
         setCurrentTime(cur);
         savePosition(loadedTrackId.current, cur);
         setDuration(dur);
@@ -238,6 +259,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             const checkpoint = initialCheckpoint.current;
             if (checkpoint?.trackId === latest.currentTrack.id) {
               const position = { videoId: latest.currentTrack.videoId, startSeconds: checkpoint.currentTime };
+              lastPosition.current = checkpoint.currentTime;
               setCurrentTime(checkpoint.currentTime);
               setDuration(latest.currentTrack.durationSeconds ?? 0);
               if (checkpoint.isPlaying) {
@@ -252,6 +274,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
               const saved = raw && JSON.parse(raw);
               if (saved?.id === loadedTrackId.current && Number.isFinite(saved.time) && saved.time >= 2) {
                 if (displayMode) {
+                  lastPosition.current = saved.time;
                   setCurrentTime(saved.time);
                   event.target.loadVideoById({ videoId: latest.currentTrack.videoId, startSeconds: saved.time });
                 } else {
@@ -274,6 +297,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
               savePosition(loadedTrackId.current, 0);
               latest.onEnded();
             } else if (event.data === 1) {
+              setPlaybackFailed(false);
               setIsPlaying(true);
               setAutoplayBlocked(false);
               const dur = Math.floor(event.target.getDuration() || latest.currentTrack.durationSeconds || 0);
@@ -282,18 +306,33 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             } else if (event.data === 2) {
               setIsPlaying(false);
               const time = event.target.getCurrentTime();
+              lastPosition.current = time;
               setCurrentTime(time);
               savePosition(loadedTrackId.current, time);
               latest.onPlaybackState?.('paused', time);
             }
           },
-          onError: (_event: any) => {
+          onError: (event: { target: unknown; data: number }) => {
+            if (event.target !== playerRef.current) return;
             const latest = playback.current;
             if (!latest.currentTrack || latest.currentTrack.id !== loadedTrackId.current) return;
-            toast.error(latest.t('unembeddableToast'));
+            // A media error can interrupt an otherwise playable song. Retry once
+            // at the last confirmed position and only re-arm after real progress.
+            if (event.data === 5) {
+              setIsPlaying(false);
+              const time = lastPosition.current;
+              if (latest.isPlaying && (retryPosition.current === undefined || time >= retryPosition.current + 10)) {
+                retryVideo();
+              } else {
+                setPlaybackFailed(true);
+                latest.onPlaybackState?.('paused', time);
+              }
+              return;
+            }
             if (latest.onError) {
               latest.onError(latest.currentTrack.title);
             } else {
+              toast.error(latest.t('unembeddableToast'));
               latest.onSkip?.();
             }
           },
@@ -312,7 +351,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
         console.error('Error loading video by ID:', err);
       }
     }
-  }, [trackId, videoId, isApiReady, isPlayerReady, checkpointKey, savePosition, displayMode]);
+  }, [trackId, videoId, isApiReady, isPlayerReady, checkpointKey, savePosition, displayMode, retryVideo]);
 
   useEffect(() => {
     if (isPlayerReady && seekRequest && loadedTrackId.current !== null) {
@@ -325,23 +364,46 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
       } else {
         player.seekTo(seekRequest.time, true);
       }
+      lastPosition.current = seekRequest.time;
       setCurrentTime(seekRequest.time);
       savePosition(loadedTrackId.current, seekRequest.time);
       playback.current.onTimeUpdate?.(seekRequest.time, playerRef.current.getDuration() || playback.current.currentTrack?.durationSeconds || 0, true, playback.current.isPlaying);
     }
   }, [isPlayerReady, seekRequest, savePosition]);
 
+  const handledCommand = useRef<PlaybackCommand | null>(null);
   useEffect(() => {
     if (!isPlayerReady || !playbackCommand || playbackCommand.trackId !== loadedTrackId.current) return;
+    if (handledCommand.current === playbackCommand) return;
+    handledCommand.current = playbackCommand;
     if (playbackCommand.state === 'playing') {
       setResumeAt(null);
-      playerRef.current.playVideo();
+      if (playbackFailed) retryVideo();
+      else playerRef.current.playVideo();
     } else {
       playerRef.current.pauseVideo();
     }
-  }, [isPlayerReady, playbackCommand]);
+  }, [isPlayerReady, playbackCommand, playbackFailed, retryVideo]);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const exit = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setExpanded(false);
+    };
+    window.addEventListener('keydown', exit);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener('keydown', exit);
+    };
+  }, [expanded]);
 
   const toggleFullscreen = useCallback(() => {
+    if (expanded) {
+      setExpanded(false);
+      return;
+    }
     if (document.fullscreenElement) {
       void document.exitFullscreen?.().catch(() => {});
       return;
@@ -352,16 +414,18 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
       | null;
     if (!target) return;
     if (typeof target.requestFullscreen === 'function') {
-      void target.requestFullscreen().catch(() => {});
+      void target.requestFullscreen().catch(() => setExpanded(true));
+    } else if (target.webkitRequestFullscreen) {
+      void target.webkitRequestFullscreen()?.catch(() => setExpanded(true));
     } else {
-      target.webkitRequestFullscreen?.();
+      setExpanded(true);
     }
-  }, []);
+  }, [expanded]);
 
   useImperativeHandle(ref, () => ({ toggleFullscreen }), [toggleFullscreen]);
 
   return (
-    <div ref={containerRef} className={`stage min-w-0 ${displayMode ? 'tv-stage' : ''} ${karaoke ? 'singing' : ''}`}>
+    <div ref={containerRef} className={`stage min-w-0 ${expanded ? 'expanded' : ''} ${displayMode ? 'tv-stage' : ''} ${karaoke ? 'singing' : ''}`}>
       <button className="exit-stage icon-btn" aria-label={t('close')} onClick={toggleFullscreen}><Minimize size={19} /></button>
       <div
         onMouseMove={resetControlsTimer}
@@ -390,7 +454,15 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
           {currentTrack && cheer && <span key={cheer.id} className="reaction" aria-hidden="true">{cheer.emoji}</span>}
         </div>
 
-        {autoplayBlocked && currentTrack && (
+        {playbackFailed && currentTrack && (
+          <div className="absolute inset-0 z-20 grid place-content-center justify-items-center gap-3 bg-black/80 p-4 text-center text-white">
+            <p role="status">{t('interrupted')}</p>
+            <button type="button" className="primary" onClick={retryVideo}>{t('resumePlayback', { time: formatDuration(lastPosition.current) })}</button>
+            {onSkip && <button type="button" className="secondary" onClick={onSkip}>{t('skipPlayback')}</button>}
+          </div>
+        )}
+
+        {!playbackFailed && autoplayBlocked && currentTrack && (
           <div className="absolute inset-0 z-20 grid place-items-center bg-black/70 p-4">
             <button type="button" onClick={() => playerRef.current?.playVideo()}
               className="primary">
@@ -402,6 +474,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
         {resumeAt !== null && (
           <div className="absolute inset-0 z-20 flex flex-wrap items-center justify-center gap-2 bg-black/75 p-4">
             <button className="primary" onClick={() => {
+              lastPosition.current = resumeAt;
               playerRef.current.seekTo(resumeAt, true);
               playerRef.current.playVideo();
               setCurrentTime(resumeAt);

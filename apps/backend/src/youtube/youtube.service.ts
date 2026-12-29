@@ -99,17 +99,32 @@ export class YoutubeService {
   }
 
   async resolveVideoById(videoId: string): Promise<SearchResultItem[]> {
+    if (!/^[\w-]{11}$/.test(videoId)) throw new BadRequestException('Invalid YouTube video ID');
     const cached = this.cache.get(`video:${videoId}`);
     if (cached) return cached;
+
+    // A player response can be successful but contain no metadata. Search also
+    // returns durations. Only use the exact ID, never a similarly named video.
+    try {
+      const { results } = await this.search(`"${videoId}"`);
+      const exact = results.find(item => item.videoId === videoId && item.title !== 'Untitled');
+      if (exact) {
+        this.cache.set(`video:${videoId}`, [exact]);
+        return [exact];
+      }
+    } catch {
+      // Unlisted videos and search outages can still use the watch page.
+    }
 
     try {
       const yt = await this.getInnertubeClient();
       const info = await yt.getInfo(videoId);
       const basicInfo = info.basic_info;
+      if (!basicInfo.title) throw new Error('Missing video title');
 
       const item: SearchResultItem = {
         videoId: videoId,
-        title: basicInfo.title || 'Untitled Video',
+        title: basicInfo.title,
         thumbnailUrl: basicInfo.thumbnail?.[0]?.url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
         channelTitle: basicInfo.author || 'YouTube Channel',
         duration: basicInfo.duration ? `${Math.floor(basicInfo.duration / 60)}:${(basicInfo.duration % 60).toString().padStart(2, '0')}` : '0:00',
