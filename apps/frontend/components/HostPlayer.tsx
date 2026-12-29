@@ -78,6 +78,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   const [countdown, setCountdown] = useState<number | null>(null);
   const paused = useRef(false);
   const lastPosition = useRef(0);
+  const lastDuration = useRef(0);
   const retryPosition = useRef<number | undefined>(undefined);
   const nudgedRecovery = useRef(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
@@ -190,6 +191,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     setIsBuffering(false);
     setCountdown(null);
     lastPosition.current = 0;
+    lastDuration.current = 0;
     retryPosition.current = undefined;
     nudgedRecovery.current = false;
     setPlaybackFailed(false);
@@ -202,6 +204,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     paused.current = false;
     setCountdown(null);
     retryPosition.current = startSeconds;
+    setIsPlaying(false);
     setPlaybackFailed(false);
     setIsBuffering(true);
     player.loadVideoById({ videoId: track.videoId, startSeconds });
@@ -234,7 +237,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
       }
       // If reloading the same point failed, try just past the stuck point once.
       const nextSecond = Math.ceil(time + 0.25);
-      const end = playerRef.current?.getDuration?.() || playback.current.currentTrack?.durationSeconds;
+      const end = lastDuration.current || playback.current.currentTrack?.durationSeconds;
       if (!nudgedRecovery.current && time > 0 && end && nextSecond < end - 1) {
         nudgedRecovery.current = true;
         retryVideo(nextSecond);
@@ -256,7 +259,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
       if (loadedTrackId.current !== trackId || paused.current || !player) return;
       const position = player.getCurrentTime?.();
       const now = performance.now();
-      if (Number.isFinite(position) && Math.abs(position - previous) >= 0.1) {
+      if (Number.isFinite(position) && position > 0 && Math.abs(position - previous) >= 0.1) {
         previous = position;
         lastPosition.current = position;
         lastProgress = now;
@@ -276,12 +279,14 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
       if (playerRef.current && playerRef.current.getCurrentTime) {
         if (trackId !== loadedTrackId.current) return;
         const position = playerRef.current.getCurrentTime();
-        if (!Number.isFinite(position) || position < 0) return;
+        // While reloading, the IFrame API can report zero before media is ready.
+        if (!Number.isFinite(position) || position <= 0) return;
         const cur = Math.floor(position);
         const dur = Math.floor(playerRef.current.getDuration() || trackDuration);
         lastPosition.current = position;
         setCurrentTime(cur);
         savePosition(loadedTrackId.current, cur);
+        if (dur > 0) lastDuration.current = dur;
         setDuration(dur);
         if (onTimeUpdate) {
           onTimeUpdate(cur, dur, false, true);
@@ -385,6 +390,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
               setIsPlaying(true);
               setAutoplayBlocked(false);
               const dur = Math.floor(event.target.getDuration() || latest.currentTrack.durationSeconds || 0);
+              if (dur > 0) lastDuration.current = dur;
               setDuration(dur);
               latest.onPlaybackState?.('playing', event.target.getCurrentTime());
             } else if (event.data === 2) {
