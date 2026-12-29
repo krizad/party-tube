@@ -64,9 +64,9 @@ export function KaraokeLyrics({ title, artist, duration, currentTime, isPlaying,
   if (!current && !next) return null;
 
   return (
-    <section aria-label={t('syncedLyrics')} className="mt-2 rounded-xl border border-party-glowBorder bg-party-card px-4 py-3 text-center sm:py-4">
-      {current && <p className="break-words text-xl font-semibold leading-snug text-white sm:text-2xl xl:text-3xl">{current}</p>}
-      {next && <p className="mt-1 break-words text-base leading-snug text-party-neonCyan sm:text-lg">{next}</p>}
+    <section aria-label={t('syncedLyrics')} className="mt-2 rounded-xl border border-party-line bg-party-card px-4 py-3 text-center sm:py-4">
+      {current && <p className="break-words text-xl font-semibold leading-snug text-party-accent sm:text-2xl xl:text-3xl">{current}</p>}
+      {next && <p className="mt-1 break-words text-base leading-snug text-party-soft sm:text-lg">{next}</p>}
     </section>
   );
 }

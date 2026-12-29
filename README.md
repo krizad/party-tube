@@ -71,6 +71,48 @@ pnpm test
 pnpm build
 ```
 
+## Joining and running a party
+
+Enter the six-character room code or scan the QR on the TV. The lobby checks the
+room before asking for a nickname. The browser keeps recent rooms, favorites and
+recent searches locally. A room-specific random key in browser storage lets a
+guest keep their place after a rename or reconnect. Tabs in one browser profile
+share guest ownership. Use separate browser profiles or devices for separate
+guests. Clearing site data loses this identity and locally saved host access.
+
+New rooms offer three presets. All start with requester rotation enabled and
+guest seeking disabled. Friends skips automatically after two votes, Karaoke
+enables singers and lyrics with voting off, and Moderated requires song approval
+and host confirmation of skips at two votes. Change these in Room settings.
+
+- **My songs** shows pending approvals and upcoming songs. The five-song limit
+  includes requests awaiting review. Wait times are estimates based on the
+  current playback position and known durations. An in-app alert appears when
+  your track is first in line. Removing an upcoming song offers undo for eight seconds.
+- **Party members** lets the host grant a connected guest co-host permissions
+  to review requests, remove songs and reorder the queue when rotation is off.
+  The grant expires on disconnect. The host retains room and TV controls.
+- **Saved playlists** can save up to 50 current/upcoming or previously played
+  songs. Auto DJ loops the selected list one song at a time when the approved
+  queue is empty. Disabling it lets the current song finish. The selection
+  resets on server restart, when the room empties or after a whole playlist fails.
+- Use **PartyTube fullscreen** to keep lyrics, singer names, reactions and
+  invitation QR codes visible. YouTube's own fullscreen only shows its iframe.
+  During playback the host can show the guest QR on a separate TV for 15 seconds.
+- **Party recap** counts tracks in the full played history, including skips,
+  with repeat counts and up to 50 recent entries. Auto DJ is excluded from
+  requester counts.
+
+### Upgrading existing installations
+
+Regenerate Prisma Client and rebuild shared types for both apps. The API startup
+schema check adds nullable `QueueItem.requesterId` on SQLite and MySQL. When
+`SKIP_SCHEMA_SYNC=true` or the API lacks ALTER privileges, apply the appropriate
+[SQLite](packages/database/prisma/upgrade-requester.sqlite.sql) or
+[MySQL](packages/database/prisma/upgrade-requester.mysql.sql) statement once
+if the column is missing. Existing rows have no ownership key, so guests cannot
+claim older entries by matching the nickname. Hosts can still manage them.
+
 ## Party controls and saved playlists
 
 The Host can enable requester rotation, song approvals, Guest seeking, karaoke, and skip voting in **Room settings**. With requester rotation enabled, PartyTube interleaves upcoming songs by requester and keeps each requester's songs in order. Karaoke search adds a karaoke, lyrics, or official-video term to the query and displays any singer named when the track was added. In karaoke mode, PartyTube automatically looks up timed lyrics from [LRCLIB](https://lrclib.net/docs) and shows matching lines below the Host video. Playback continues when there is no reliable match.

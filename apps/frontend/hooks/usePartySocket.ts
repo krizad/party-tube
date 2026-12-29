@@ -7,11 +7,13 @@ import {
   RoomMember,
   RoomState,
   AddQueueItemPayload,
+  PartyRecap,
   ParticipantRole,
   PlaybackDevice,
   PlaybackCommand,
 } from '@partytube/shared-types';
 import { defaultRoomSettings, type RoomSettings, type SkipVote } from '@partytube/shared-types';
+import { guestKey, rememberRoom } from '@/lib/party';
 import { toast } from 'sonner';
 import { useTranslation } from '@/lib/i18n';
 
@@ -39,6 +41,9 @@ export function usePartySocket({
   onSeekCommand,
 }: UsePartySocketProps) {
   const { t } = useTranslation();
+  const [reaction, setReaction] = useState<{ emoji: string; id: number }>();
+  const [showTvQr, setShowTvQr] = useState(false);
+  const [declined, setDeclined] = useState<{ title: string; videoId: string }>();
   const socketRef = useRef<Socket | null>(null);
   const joinedRef = useRef(false);
   const trackIdRef = useRef<string | null>(null);
@@ -84,10 +89,18 @@ export function usePartySocket({
     });
 
     socketRef.current = socket;
+    // A suspended phone can retain a stale socket well past the offline event.
+    const offline = () => socket.disconnect();
+    const online = () => { if (!socket.connected) socket.connect(); };
+    window.addEventListener('offline', offline);
+    window.addEventListener('online', online);
+    if (!navigator.onLine) offline();
 
     let retryJoin: ReturnType<typeof setTimeout> | undefined;
+    let qrTimer: ReturnType<typeof setTimeout>;
+    const key = role === 'guest' ? guestKey(roomCode) : undefined;
     const joinRoom = () => {
-      socket.emit('room:join', { roomCode, nickname, role, hostToken, displayToken, displaySessionId });
+      socket.emit('room:join', { roomCode, nickname, role, hostToken, displayToken, displaySessionId, guestKey: key });
     };
     const heartbeat = role === 'display' ? setInterval(() => {
       if (socket.connected && joinedRef.current) socket.emit('player:display_heartbeat', { roomCode });
@@ -116,6 +129,9 @@ export function usePartySocket({
       setSocketId(socket.id);
       setIsConnected(true);
       setRoomState(state);
+      if (rejoining && role !== 'display') {
+        rememberRoom({ code: roomCode, title: state.title || roomCode, host: role === 'host' });
+      }
       setPlaybackDevice(state.playbackDevice);
       if (state.skipVote) setSkipVote(state.skipVote);
       setQueue(state.queue || []);
@@ -141,6 +157,20 @@ export function usePartySocket({
         setCurrentTime(time);
         setIsPlaying(state === 'playing');
         socket.emit('player:state_change', { roomCode, trackId, state, currentTime: time, hostToken });
+      }
+    });
+
+    socket.on('room:reaction', (emoji: string) => setReaction({ emoji, id: Date.now() }));
+    socket.on('room:show_qr', () => {
+      clearTimeout(qrTimer);
+      setShowTvQr(true);
+      qrTimer = setTimeout(() => setShowTvQr(false), 15000);
+    });
+    socket.on('queue:decision', (result: { title: string; videoId: string; approved: boolean }) => {
+      if (result.approved) toast.success(tRef.current('approved', { title: result.title }));
+      else {
+        setDeclined(result);
+        toast.info(tRef.current('declined', { title: result.title }));
       }
     });
 
@@ -179,20 +209,17 @@ export function usePartySocket({
       if (onTrackChangeRef.current) {
         onTrackChangeRef.current(data.track);
       }
-      if (data.track && role !== 'display') {
-        toast.info(`${tRef.current('nowPlaying')}: ${data.track.title}`);
-      }
     });
 
     socket.on('toast:host_added', (data: { title: string }) => {
-      if (role === 'display') return;
+      if (role !== 'guest') return;
       toast.info(tRef.current('hostAddedToast', { title: data.title }));
     });
 
     socket.on('guest:joined', (data: { nickname: string; guestCount: number; members?: RoomMember[] }) => {
       setGuestCount(data.guestCount);
       if (data.members) setMembers(data.members);
-      if (role !== 'display' && data.nickname && !data.members?.some((member) => member.socketId === socket.id && member.nickname === data.nickname)) {
+      if (role === 'host' && data.nickname && !data.members?.some((member) => member.socketId === socket.id && member.nickname === data.nickname)) {
         toast.success(tRef.current('joinedPartyToast', { nickname: data.nickname }));
       }
     });
@@ -217,6 +244,7 @@ export function usePartySocket({
     socket.on('player:skip_votes', setSkipVote);
 
     socket.on('queue:added', ({ title, requested }: { title: string; requested?: boolean }) => {
+      if (role === 'guest' && requested) return;
       toast.success(tRef.current(requested ? 'songRequested' : 'songAddedToast', { title }));
     });
 
@@ -224,8 +252,14 @@ export function usePartySocket({
       toast.success(tRef.current('playlistRestored', { count }));
     });
 
-    socket.on('queue:removed', () => {
-      toast.info(tRef.current('itemRemovedToast'));
+    socket.on('queue:removed', ({ id, title }: { id: string; title: string }) => {
+      toast.info(tRef.current('itemRemovedToast'), {
+        id: 'undo-' + roomCode, description: title, duration: 8000,
+        action: { label: tRef.current('undo'), onClick: () => {
+          if (socket.connected && joinedRef.current) socket.emit('queue:undo', { roomCode, id });
+          else toast.error(tRef.current('undoFail'));
+        } },
+      });
     });
 
     socket.on('player:seek_command', (data: { time: number; trackId?: string; by?: string }) => {
@@ -245,12 +279,21 @@ export function usePartySocket({
         setJoinError(err.code);
         setDisplayLeaseUntil(0);
       }
-      if (role !== 'display' || joinedRef.current) toast.error(err.message || 'An error occurred');
+      if (!joinedRef.current) return;
+      const message = err.code === 'UNEMBEDDABLE_VIDEO' ? 'unembeddableToast'
+        : err.code === 'UNDO_ERROR' ? 'undoFail'
+        : err.message?.includes('maximum quota') ? 'limit'
+        : err.message?.includes('already in the queue') ? 'alreadyQueued' : 'failed';
+      toast.error(tRef.current(message));
     });
 
     return () => {
       clearTimeout(retryJoin);
       clearInterval(heartbeat);
+      clearTimeout(qrTimer);
+      setIsConnected(false);
+      window.removeEventListener('offline', offline);
+      window.removeEventListener('online', online);
       socket.disconnect();
       joinedRef.current = false;
       socketRef.current = null;
@@ -263,12 +306,21 @@ export function usePartySocket({
     return () => clearTimeout(timer);
   }, [displayLeaseUntil]);
 
+  const getRecap = useCallback(async (): Promise<PartyRecap> => {
+    const socket = socketRef.current;
+    if (!socket?.connected || !joinedRef.current) throw new Error('offline');
+    const data = await socket.timeout(8000).emitWithAck('room:recap', { roomCode });
+    if (!data || data.error) throw new Error('recap');
+    return data;
+  }, [roomCode]);
+
   const addToQueue = useCallback(
     (track: Omit<AddQueueItemPayload, 'roomCode'>) => {
       if (!joinedRef.current || !socketRef.current?.connected) {
         toast.error(t('roomDisconnected'));
         return false;
       }
+      setDeclined(prev => prev?.videoId === track.videoId ? undefined : prev);
       socketRef.current.emit('queue:add', { ...track, roomCode });
       return true;
     },
@@ -288,7 +340,7 @@ export function usePartySocket({
 
   const reorderQueue = useCallback(
     (sourceIndex: number, destinationIndex: number) => {
-      if (!joinedRef.current || !socketRef.current?.connected || !hostToken) return;
+      if (!joinedRef.current || !socketRef.current?.connected) return;
       socketRef.current.emit('queue:reorder', { roomCode, sourceIndex, destinationIndex, hostToken });
     },
     [roomCode, hostToken],
@@ -370,6 +422,14 @@ export function usePartySocket({
   return {
     isConnected,
     roomState,
+    me: members.find(member => member.socketId === socketId),
+    reaction, showTvQr, declined, getRecap,
+    clearDeclined: () => setDeclined(undefined),
+    sendReaction: (emoji: string) => sendRoomAction('room:reaction', { emoji }),
+    showQrOnTv: () => sendRoomAction('room:show_qr', {}),
+    setCoHost: (socketId: string, enabled: boolean) => sendRoomAction('room:cohost', { socketId, enabled }),
+    setAutoDj: (name: string, tracks: Omit<AddQueueItemPayload, 'roomCode'>[]) =>
+      sendRoomAction('room:auto_dj', { name, tracks }),
     joinError,
     playbackDevice,
     playbackCommand,

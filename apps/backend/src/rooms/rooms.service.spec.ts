@@ -26,6 +26,19 @@ describe('RoomsService', () => {
     service = module.get<RoomsService>(RoomsService);
   });
 
+  it.each([
+    ['friends', false, false, 'auto'],
+    ['karaoke', true, false, 'off'],
+    ['event', false, true, 'host'],
+  ] as const)('applies the %s preset on creation', async (preset, karaoke, guestApproval, skipMode) => {
+    mockPrismaService.room.findUnique.mockResolvedValue(null);
+    mockPrismaService.room.create.mockImplementation(({ data }) => Promise.resolve({ ...data, id: 'id' }));
+    await service.createRoom('Friday', preset);
+    expect(mockPrismaService.room.create).toHaveBeenLastCalledWith({ data: expect.objectContaining({
+      guestSeek: false, fairQueue: true, karaoke, guestApproval, skipMode,
+    }) });
+  });
+
   it('should generate valid 6-character room codes', () => {
     const code = service.generateRoomCode();
     expect(code).toHaveLength(6);

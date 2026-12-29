@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Maximize, Monitor } from 'lucide-react';
 import { useParams } from 'next/navigation';
+import { ThemeToggle } from '@/components/Theme';
 import { HostPlayer, type HostPlayerHandle } from '@/components/HostPlayer';
 import { usePartySocket } from '@/hooks/usePartySocket';
 import { useTranslation } from '@/lib/i18n';
@@ -31,7 +32,7 @@ export default function DisplayPage() {
   }, [roomCode]);
 
   const {
-    isConnected, isPlaybackOwner, keepDisplayPlayer, roomState, playbackDevice, playbackCommand, joinError, currentTrack, queue,
+    reaction, showTvQr, isConnected, isPlaybackOwner, keepDisplayPlayer, roomState, playbackDevice, playbackCommand, joinError, currentTrack, queue,
     settings, notifyPlayerEnded, notifyPlaybackError, sendTimeUpdate, notifyPlayerState,
   } = usePartySocket({
     roomCode: token ? roomCode : '',
@@ -76,12 +77,13 @@ export default function DisplayPage() {
   const status = token === '' || joinError ? 'invalidTvLink' : isConnected ? 'tvStandby' : 'tvConnecting';
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full flex-col justify-center gap-3 bg-party-dark p-3 sm:p-4">
-      <header className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-sm font-semibold text-party-neonCyan">
+    <main className="mx-auto flex min-h-dvh w-full flex-col justify-center gap-3 bg-party-canvas p-3 sm:p-4">
+      <header className="flex items-center gap-1 sm:gap-3">
+        <div className="mr-auto flex items-center gap-2 text-sm font-semibold text-party-soft">
           <Monitor className="h-5 w-5" aria-hidden="true" />
-          {t('tvScreen')} <span className="font-mono text-white">{roomCode}</span>
+          {t('tvScreen')} <span className="font-mono text-party-ink">{roomCode}</span>
         </div>
+        <ThemeToggle />
         <button type="button" onClick={() => {
           if (showPlayer && playerRef.current) {
             playerRef.current.toggleFullscreen();
@@ -90,18 +92,19 @@ export default function DisplayPage() {
           } else {
             void document.documentElement.requestFullscreen?.().catch(() => {});
           }
-        }} className="flex min-h-11 items-center gap-2 rounded-lg bg-party-cardHover px-3 text-sm">
+        }} className="flex min-h-11 items-center gap-2 rounded-lg bg-party-control px-3 text-sm">
           <Maximize className="h-4 w-4" aria-hidden="true" /> {t('tvFullscreen')}
         </button>
       </header>
-      {showPlayer && !isConnected && <p role="status" className="text-sm text-gray-300">{t('tvConnecting')}</p>}
+      {showPlayer && !isConnected && <p role="status" className="text-sm text-party-soft">{t('tvConnecting')}</p>}
       {showPlayer ? (
         <HostPlayer ref={playerRef} displayMode roomCode={roomCode} currentTrack={currentTrack} karaoke={settings.karaoke}
-          nextSinger={queue[0]?.singer} initialPlayback={checkpoint} playbackCommand={playbackCommand}
+          title={roomState?.title} reaction={reaction} showQr={showTvQr}
+          nextSinger={queue[0]?.singer || queue[0]?.addedBy} initialPlayback={checkpoint} playbackCommand={playbackCommand}
           seekRequest={seekRequest} onEnded={notifyPlayerEnded} onError={notifyPlaybackError}
           onTimeUpdate={sendTimeUpdate} onPlaybackState={notifyPlayerState} />
       ) : (
-        <div className="grid min-h-[50vh] place-items-center rounded-2xl border border-party-glowBorder bg-black px-5 text-center text-lg" role="status">
+        <div className="grid min-h-[50vh] place-items-center rounded-2xl border border-party-line bg-party-card px-5 text-center text-lg" role="status">
           {t(status)}
         </div>
       )}

@@ -1,88 +1,36 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { Copy, Check, X } from 'lucide-react';
-import { toast } from 'sonner';
+import { Copy, Check } from 'lucide-react';
 import { useTranslation } from '@/lib/i18n';
+import { PartyDialog } from './PartyDialog';
 
-interface QRCodeCardProps {
-  roomCode: string;
-  isModal?: boolean;
-  onClose?: () => void;
+export function JoinCode({ roomCode, large = false }: { roomCode: string; large?: boolean }) {
+  const [origin, setOrigin] = useState('');
+  const { t } = useTranslation();
+  useEffect(() => setOrigin(location.origin), []);
+  return <div className={large ? 'tv-code' : 'join-code'}>
+    {origin && <QRCodeSVG value={origin + '/room/' + roomCode} size={320} level="M" marginSize={4} title={t('scanTitle')} />}
+    <div><p>{t('scanTitle')}</p><span className="font-mono font-bold tracking-widest text-party-accent">{roomCode}</span></div>
+  </div>;
 }
 
-export const QRCodeCard: React.FC<QRCodeCardProps> = ({
-  roomCode,
-  isModal = false,
-  onClose,
-}) => {
+export function QRCodeCard({ roomCode, onClose }: { roomCode: string; onClose?: () => void }) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
-  const joinUrl = typeof window !== 'undefined'
-    ? `${window.location.origin}/room/${roomCode}`
-    : `https://partytube.app/room/${roomCode}`;
-
-  const handleCopy = () => {
-    if (typeof navigator !== 'undefined') {
-      navigator.clipboard.writeText(joinUrl);
-      setCopied(true);
-      toast.success(t('copied'));
-      setTimeout(() => setCopied(false), 2000);
-    }
-  };
-
-  const cardContent = (
-    <div className="flex flex-col items-center text-center p-5 bg-party-card rounded-2xl border border-party-glowBorder shadow-xl relative">
-      {isModal && onClose && (
-        <button
-          onClick={onClose}
-          className="absolute top-3.5 right-3.5 p-1 text-gray-400 hover:text-white rounded-lg bg-party-cardHover hover:bg-gray-700 transition"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      )}
-
-      <div className="text-xs font-semibold text-gray-300 uppercase tracking-wider mb-3">
-        {t('scanTitle')}
-      </div>
-
-      {/* QR Code Container */}
-      <div className="p-3 bg-white rounded-xl shadow-md mb-3">
-        <QRCodeSVG
-          value={joinUrl}
-          size={160}
-          level="H"
-          includeMargin={false}
-        />
-      </div>
-
-      {/* Room Code */}
-      <div className="text-[11px] text-gray-400 mb-0.5">{t('roomCodeLabel')}</div>
-      <div className="text-2xl font-bold font-mono tracking-wider text-party-neonCyan mb-3">
-        {roomCode}
-      </div>
-
-      {/* Copy Link Button */}
-      <button
-        onClick={handleCopy}
-        className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-party-cardHover hover:bg-party-card text-xs font-medium text-gray-300 hover:text-white border border-party-glowBorder transition-all active:scale-95"
-      >
-        {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5 text-gray-400" />}
-        {copied ? t('copied') : t('copyBtn')}
-      </button>
-    </div>
-  );
-
-  if (isModal) {
-    return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-        <div className="w-full max-w-sm animate-in fade-in zoom-in duration-150">
-          {cardContent}
-        </div>
-      </div>
-    );
-  }
-
-  return cardContent;
-};
+  const [fallback, setFallback] = useState('');
+  const content = <div className="flex flex-col items-center gap-4 text-center">
+    <JoinCode roomCode={roomCode} />
+    <button className="secondary" onClick={async () => {
+      const url = location.origin + '/room/' + roomCode;
+      try {
+        await navigator.clipboard.writeText(url);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2500);
+      } catch { setFallback(url); }
+    }}>{copied ? <Check size={16} /> : <Copy size={16} />}{t(copied ? 'copied' : 'copyBtn')}</button>
+    {fallback && <label className="w-full text-sm">{t('copyFail')}<input className="field" readOnly value={fallback} onFocus={e => e.target.select()} /></label>}
+  </div>;
+  return onClose ? <PartyDialog title={t('join')} onClose={onClose}>{content}</PartyDialog> : <section className="panel">{content}</section>;
+}

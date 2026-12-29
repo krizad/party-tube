@@ -2,7 +2,8 @@
 
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState, useCallback } from 'react';
 import type { PlaybackCheckpoint, PlaybackCommand, QueueItem } from '@partytube/shared-types';
-import { SkipForward, Music } from 'lucide-react';
+import { JoinCode } from './QRCodeCard';
+import { SkipForward, Minimize } from 'lucide-react';
 import { KaraokeLyrics } from './KaraokeLyrics';
 import { AudioVisualizer } from './AudioVisualizer';
 import { formatDuration } from '@/lib/utils';
@@ -34,6 +35,9 @@ interface HostPlayerProps {
   onPlaybackState?: (state: 'playing' | 'paused', time: number) => void;
   seekRequest?: { time: number } | null;
   roomCode: string;
+  title?: string;
+  showQr?: boolean;
+  reaction?: { emoji: string; id: number };
 }
 
 export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
@@ -49,13 +53,20 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   onTimeUpdate,
   onPlaybackState,
   seekRequest,
-  roomCode,
+  roomCode, title, showQr, reaction,
 }, ref) => {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const initialCheckpoint = useRef(initialPlayback);
   const playerMount = useRef<HTMLDivElement>(null);
   const playerRef = useRef<any>(null);
+  const [cheer, setCheer] = useState<typeof reaction>();
+  useEffect(() => {
+    if (!reaction || Date.now() - reaction.id >= 2000) return;
+    setCheer(reaction);
+    const timer = setTimeout(() => setCheer(undefined), 2000);
+    return () => clearTimeout(timer);
+  }, [reaction]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [resumeAt, setResumeAt] = useState<number | null>(null);
@@ -335,10 +346,8 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
       void document.exitFullscreen?.().catch(() => {});
       return;
     }
-    const iframe = playerRef.current?.getIframe?.() as
-      | (HTMLIFrameElement & { webkitRequestFullscreen?: () => Promise<void> | void })
-      | undefined;
-    const target = (iframe ?? containerRef.current) as
+    // Keep the lyrics, join code and audience reactions in the fullscreen surface.
+    const target = containerRef.current as
       | (HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void })
       | null;
     if (!target) return;
@@ -352,7 +361,8 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   useImperativeHandle(ref, () => ({ toggleFullscreen }), [toggleFullscreen]);
 
   return (
-    <div ref={containerRef} className="min-w-0 fullscreen:flex fullscreen:flex-col fullscreen:justify-center fullscreen:bg-black">
+    <div ref={containerRef} className={`stage min-w-0 ${displayMode ? 'tv-stage' : ''} ${karaoke ? 'singing' : ''}`}>
+      <button className="exit-stage icon-btn" aria-label={t('close')} onClick={toggleFullscreen}><Minimize size={19} /></button>
       <div
         onMouseMove={resetControlsTimer}
         onFocusCapture={resetControlsTimer}
@@ -362,38 +372,28 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             setShowControls(false);
           }
         }}
-        className={`relative flex flex-col w-full aspect-video ${
+        className={`stage-video relative flex flex-col w-full aspect-video ${
           displayMode ? 'max-h-[calc(100dvh-5rem)]' : 'max-h-[70vh]'
-        } fullscreen:max-h-none fullscreen:h-screen fullscreen:rounded-none fullscreen:border-0 bg-black rounded-2xl overflow-hidden border border-party-glowBorder shadow-xl group transition-all duration-300`}
+        } bg-black rounded-2xl overflow-hidden border border-party-line group transition-all duration-300`}
       >
         <div className="w-full h-full relative">
           <div className="w-full h-full">
             <div id="youtube-player-iframe" ref={playerMount} className="w-full h-full" />
           </div>
 
-          {!currentTrack && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-party-card via-party-dark to-black text-center p-8">
-              <div className="w-16 h-16 rounded-2xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-party-neonPurple mb-4">
-                <Music className="w-8 h-8" />
-              </div>
-              <h2 className="text-xl sm:text-2xl font-bold text-white mb-2">
-                {t('waitingTitle')}
-              </h2>
-              <p className="text-gray-400 max-w-md text-xs sm:text-sm mb-5">
-                {t('waitingDesc')}
-              </p>
-              <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-party-card border border-party-glowBorder text-party-neonCyan font-mono font-semibold text-xs">
-                <span>{t('roomCodeLabel')}:</span>
-                <span className="text-white tracking-wider">{roomCode}</span>
-              </div>
+          {(!currentTrack || showQr) && (
+            <div className="waiting-screen">
+              <h2 className="truncate max-w-full font-bold">{title || t('waitingTitle')}</h2>
+              <JoinCode roomCode={roomCode} large />
             </div>
           )}
+          {currentTrack && cheer && <span key={cheer.id} className="reaction" aria-hidden="true">{cheer.emoji}</span>}
         </div>
 
-        {displayMode && autoplayBlocked && currentTrack && (
+        {autoplayBlocked && currentTrack && (
           <div className="absolute inset-0 z-20 grid place-items-center bg-black/70 p-4">
             <button type="button" onClick={() => playerRef.current?.playVideo()}
-              className="min-h-11 rounded-lg bg-party-neonPurple px-4 py-2 text-sm font-semibold">
+              className="primary">
               {t('startTvPlayback')}
             </button>
           </div>
@@ -401,13 +401,13 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
 
         {resumeAt !== null && (
           <div className="absolute inset-0 z-20 flex flex-wrap items-center justify-center gap-2 bg-black/75 p-4">
-            <button className="rounded-lg bg-party-neonPurple px-4 py-2 text-sm" onClick={() => {
+            <button className="primary" onClick={() => {
               playerRef.current.seekTo(resumeAt, true);
               playerRef.current.playVideo();
               setCurrentTime(resumeAt);
               setResumeAt(null);
             }}>{t('resumePlayback', { time: formatDuration(resumeAt) })}</button>
-            <button className="rounded-lg bg-party-cardHover px-4 py-2 text-sm" onClick={() => {
+            <button className="rounded-lg bg-party-control px-4 py-2 text-sm" onClick={() => {
               playerRef.current.seekTo(0, true);
               playerRef.current.playVideo();
               savePosition(loadedTrackId.current, 0);
@@ -418,28 +418,22 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
 
         {currentTrack && (
           <div
-            className={`absolute top-0 inset-x-0 p-4 sm:p-5 bg-gradient-to-b from-black/85 via-black/40 to-transparent flex items-start justify-between gap-3 z-10 pointer-events-none transition-opacity duration-300 ${
+            className={`video-overlay absolute top-0 inset-x-0 p-4 sm:p-5 bg-gradient-to-b from-black/85 via-black/40 to-transparent flex items-start justify-between gap-3 z-10 pointer-events-none transition-opacity duration-300 ${
               showControls ? 'opacity-100' : 'opacity-0'
             }`}
           >
             <div className="flex items-center gap-3">
               <AudioVisualizer isPlaying={isPlaying} />
               <div>
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-party-neonCyan">{t('nowPlaying')}</span>
-                <h3 className="text-base sm:text-lg font-bold text-white line-clamp-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-party-accent">{t('nowPlaying')}</span>
+                <h3 className="text-base sm:text-lg font-bold text-party-ink line-clamp-1">
                   {currentTrack.title}
                 </h3>
-                <p className="text-xs text-gray-300 flex items-center gap-2">
+                <p className="text-xs text-party-soft flex items-center gap-2">
                   <span>{currentTrack.channelTitle}</span>
                   <span>•</span>
-                  <span className="text-purple-300">{t('addedBy')} {currentTrack.addedBy}</span>
+                  <span className="text-party-soft">{t('addedBy')} {currentTrack.addedBy}</span>
                 </p>
-                {karaoke && currentTrack.singer && (
-                  <p className="text-sm text-party-neonCyan">{t('sungBy', { name: currentTrack.singer })}</p>
-                )}
-                {karaoke && nextSinger && (
-                  <p className="text-xs text-gray-200">{t('nextSinger', { name: nextSinger })}</p>
-                )}
               </div>
             </div>
 
@@ -447,10 +441,10 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
               <button
                 type="button"
                 onClick={onSkip}
-                className={`p-2 rounded-full bg-party-cardHover/90 hover:bg-gray-700 text-gray-200 hover:text-white border border-party-glowBorder transition-colors ${
+                className={`p-3.5 rounded-full bg-party-control hover:bg-party-hover text-party-ink hover:text-party-ink border border-party-line transition-colors ${
                   showControls ? 'pointer-events-auto' : 'pointer-events-none'
                 }`}
-                title="Skip Track"
+                title={t('skipPlayback')}
               >
                 <SkipForward className="h-4 w-4" />
               </button>
@@ -458,6 +452,10 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
           </div>
         )}
       </div>
+      {karaoke && currentTrack && <div className="singers">
+        <span className="truncate">{t('sungBy', { name: currentTrack.singer || currentTrack.addedBy })}</span>
+        {nextSinger && <span className="truncate text-party-soft">{t('nextSinger', { name: nextSinger })}</span>}
+      </div>}
       {karaoke && currentTrack && (
         <KaraokeLyrics key={currentTrack.id} title={currentTrack.title} artist={currentTrack.channelTitle}
           duration={Math.round(trackDuration || (loadedTrackId.current === trackId ? duration : 0))}

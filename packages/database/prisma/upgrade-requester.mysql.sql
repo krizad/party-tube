@@ -1,0 +1,1 @@
+ALTER TABLE `QueueItem` ADD COLUMN `requesterId` VARCHAR(191) NULL;

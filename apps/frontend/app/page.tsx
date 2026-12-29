@@ -1,167 +1,128 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Tv, Smartphone, ArrowRight, Loader2, Search, Radio, Music2 } from 'lucide-react';
-import { createRoom } from '@/lib/api';
-import { toast } from 'sonner';
+import { ArrowRight, Mic2, Music2, Radio, Tv, X, Loader2, History } from 'lucide-react';
+import { roomPresets, type RoomPreset } from '@partytube/shared-types';
+import { createRoom, getRoom, RoomUnavailable } from '@/lib/api';
+import { readList, saveList, roomKey, type RecentRoom, normalizeCode, validCode } from '@/lib/party';
 import { useTranslation } from '@/lib/i18n';
 import { Header } from '@/components/Header';
+import { PartyDialog } from '@/components/PartyDialog';
+
+const icons = { friends: Music2, karaoke: Mic2, event: Radio };
 
 export default function LandingPage() {
   const router = useRouter();
   const { t } = useTranslation();
-  const [joinCode, setJoinCode] = useState('');
-  const [partyTitle, setPartyTitle] = useState('');
-  const [isCreating, setIsCreating] = useState(false);
+  const [code, setCode] = useState('');
+  const [recent, setRecent] = useState<RecentRoom[]>([]);
+  const [title, setTitle] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [preset, setPreset] = useState<RoomPreset>('friends');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
-  const handleCreateRoom = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsCreating(true);
+  useEffect(() => {
+    setRecent(readList<RecentRoom>(roomKey).filter(r => validCode(r.code)));
+    const edit = new URLSearchParams(window.location.search).get('code');
+    if (edit) setCode(normalizeCode(edit).slice(0, 6));
+  }, []);
+
+  async function join(value: string, host = false) {
+    if (busy) return;
+    setCode(value);
+    if (!validCode(value)) return setError(t('invalid'));
+    setBusy(true);
+    setError('');
     try {
-      const room = await createRoom(partyTitle || undefined);
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(`partytube_host_token_${room.code}`, room.hostToken);
+      await getRoom(value);
+      if (host && !(localStorage.getItem('partytube_host_token_' + value) || sessionStorage.getItem('partytube_host_token_' + value))) {
+        setError(t('badHost'));
+        setBusy(false);
+        return;
       }
-      toast.success(`Party room ${room.code} created`);
-      router.push(`/host/${room.code}?token=${room.hostToken}`);
-    } catch (err: any) {
-      toast.error(err.message || 'Could not create room');
-      setIsCreating(false);
+      router.push('/' + (host ? 'host' : 'room') + '/' + value);
+    } catch (err) {
+      setError(t(err instanceof RoomUnavailable ? 'missing' : 'offline'));
+      setBusy(false);
     }
-  };
+  }
 
-  const handleJoinRoom = (e: React.FormEvent) => {
-    e.preventDefault();
-    const code = joinCode.trim().toUpperCase();
-    if (code.length < 4) {
-      toast.error('Please enter a valid room code');
-      return;
+  async function create() {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const room = await createRoom(title.trim() || undefined, preset);
+      try {
+        localStorage.setItem('partytube_host_token_' + room.code, room.hostToken);
+      } catch {
+        sessionStorage.setItem('partytube_host_token_' + room.code, room.hostToken);
+      }
+      router.push('/host/' + room.code);
+    } catch {
+      setError(t('createFail'));
+      setBusy(false);
     }
-    router.push(`/room/${code}`);
-  };
+  }
 
   return (
-    <div className="relative min-h-screen bg-party-dark flex flex-col overflow-hidden">
-      {/* Top Header */}
+    <>
       <Header />
-
-      {/* Ambient Neon Glows */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-party-neonPurple/15 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-1/4 right-1/4 w-80 h-80 bg-party-neonPink/10 rounded-full blur-3xl pointer-events-none" />
-
-      {/* Main Hero Container */}
-      <main className="flex-1 flex flex-col items-center justify-center px-4 py-12">
-        <div className="relative z-10 w-full max-w-4xl mx-auto text-center space-y-8">
-          {/* Brand Hero Badge */}
-          <div className="inline-flex items-center px-3.5 py-1.5 rounded-full bg-party-card border border-party-glowBorder/80 shadow-sm mb-1">
-            <span className="text-xs font-medium text-gray-300">
-              {t('landingBadge')}
-            </span>
-          </div>
-
-          <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight text-white leading-tight">
-            {t('landingTitle1')} <br />
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-party-neonPink via-party-neonPurple to-party-neonCyan">
-              {t('landingTitle2')}
-            </span>
-          </h1>
-
-          <p className="text-sm sm:text-base text-gray-400 max-w-xl mx-auto leading-relaxed">
-            {t('landingDesc')}
-          </p>
-
-          {/* Action Cards Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 max-w-2xl mx-auto pt-4 text-left">
-            {/* Create Party Card (Host) */}
-            <div className="p-6 rounded-2xl bg-party-card border border-party-glowBorder/80 hover:border-party-neonPurple/50 transition-all shadow-lg flex flex-col justify-between group">
-              <div>
-                <div className="w-10 h-10 rounded-xl bg-purple-500/20 text-party-neonPurple flex items-center justify-center mb-3">
-                  <Tv className="h-5 w-5" />
-                </div>
-                <h3 className="text-lg font-bold text-white mb-1">{t('hostCardTitle')}</h3>
-                <p className="text-xs text-gray-400 mb-4 leading-relaxed">
-                  {t('hostCardDesc')}
-                </p>
-              </div>
-
-              <form onSubmit={handleCreateRoom} className="space-y-3">
-                <input
-                  type="text"
-                  placeholder={t('partyNamePlaceholder')}
-                  value={partyTitle}
-                  onChange={(e) => setPartyTitle(e.target.value)}
-                  maxLength={30}
-                  className="w-full px-3.5 py-2.5 bg-party-cardHover text-white placeholder-gray-500 rounded-xl border border-party-glowBorder text-xs focus:outline-none focus:border-party-neonPurple"
-                />
-                <button
-                  type="submit"
-                  disabled={isCreating}
-                  className="w-full py-2.5 rounded-xl bg-party-neonPurple hover:bg-purple-600 text-white font-semibold text-xs shadow-md shadow-party-neonPurple/25 flex items-center justify-center gap-2 active:scale-98 transition-all"
-                >
-                  {isCreating ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <>
-                      {t('launchHostBtn')} <ArrowRight className="h-3.5 w-3.5" />
-                    </>
-                  )}
-                </button>
-              </form>
-            </div>
-
-            {/* Join Party Card (Guest) */}
-            <div className="p-6 rounded-2xl bg-party-card border border-party-glowBorder/80 hover:border-party-neonCyan/50 transition-all shadow-lg flex flex-col justify-between group">
-              <div>
-                <div className="w-10 h-10 rounded-xl bg-cyan-500/20 text-party-neonCyan flex items-center justify-center mb-3">
-                  <Smartphone className="h-5 w-5" />
-                </div>
-                <h3 className="text-lg font-bold text-white mb-1">{t('guestCardTitle')}</h3>
-                <p className="text-xs text-gray-400 mb-4 leading-relaxed">
-                  {t('guestCardDesc')}
-                </p>
-              </div>
-
-              <form onSubmit={handleJoinRoom} className="space-y-3">
-                <input
-                  type="text"
-                  placeholder={t('roomCodePlaceholder')}
-                  value={joinCode}
-                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                  maxLength={8}
-                  className="w-full px-3.5 py-2.5 bg-party-cardHover text-white placeholder-gray-500 rounded-xl border border-party-glowBorder text-xs uppercase font-mono tracking-wider focus:outline-none focus:border-party-neonCyan"
-                />
-                <button
-                  type="submit"
-                  disabled={!joinCode.trim()}
-                  className="w-full py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs shadow-md shadow-party-neonCyan/25 flex items-center justify-center gap-2 active:scale-98 disabled:opacity-50 transition-all"
-                >
-                  {t('joinPartyBtn')} <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              </form>
-            </div>
-          </div>
-
-          {/* Feature Highlights Row */}
-          <div className="pt-8 grid grid-cols-1 sm:grid-cols-3 gap-3.5 max-w-3xl mx-auto text-left">
-            <div className="p-4 rounded-xl bg-party-card/50 border border-party-glowBorder/50">
-              <Search className="h-4 w-4 text-party-neonPurple mb-2" />
-              <h4 className="text-xs font-bold text-white mb-1">{t('feature1Title')}</h4>
-              <p className="text-xs text-gray-400 leading-relaxed">{t('feature1Desc')}</p>
-            </div>
-            <div className="p-4 rounded-xl bg-party-card/50 border border-party-glowBorder/50">
-              <Radio className="h-4 w-4 text-party-neonPink mb-2" />
-              <h4 className="text-xs font-bold text-white mb-1">{t('feature2Title')}</h4>
-              <p className="text-xs text-gray-400 leading-relaxed">{t('feature2Desc')}</p>
-            </div>
-            <div className="p-4 rounded-xl bg-party-card/50 border border-party-glowBorder/50">
-              <Music2 className="h-4 w-4 text-party-neonCyan mb-2" />
-              <h4 className="text-xs font-bold text-white mb-1">{t('feature3Title')}</h4>
-              <p className="text-xs text-gray-400 leading-relaxed">{t('feature3Desc')}</p>
-            </div>
-          </div>
+      <main className="landing">
+        <div className="lead">
+          <div className="record" aria-hidden="true" />
+          <h1>{t('hero')}</h1>
+          <p>{t('intro')}</p>
+        </div>
+        <div className="w-full min-w-0">
+          <form className="panel space-y-3" onSubmit={e => { e.preventDefault(); void join(code); }}>
+            <label htmlFor="room-code" className="block text-sm font-medium">{t('roomCodeLabel')}</label>
+            <input id="room-code" autoCapitalize="characters" autoComplete="off" spellCheck={false} placeholder="JLGYZ7"
+              className="field text-center font-mono !text-3xl tracking-[.22em] uppercase" value={code} disabled={busy}
+              onChange={e => { setCode(normalizeCode(e.target.value).slice(0, 12)); setError(''); }} />
+            {!creating && error && <p role="alert" className="error">{error}</p>}
+            <button disabled={busy || !code} className="primary w-full">
+              {busy && !creating ? <Loader2 className="animate-spin" /> : <>{t('join')} <ArrowRight size={18} /></>}
+            </button>
+            <button disabled={busy} className="secondary w-full" type="button" onClick={() => { setError(''); setCreating(true); }}>
+              <Tv size={18} /> {t('create')}
+            </button>
+          </form>
+          {recent.length > 0 && <section className="mt-6">
+            <h2 className="flex items-center gap-2 text-sm text-party-soft"><History size={16} />{t('recent')}</h2>
+            {recent.map(r => <div className="flex items-center border-b border-party-line" key={r.code + r.host}>
+              <button className="min-w-0 flex-1 text-left py-3" disabled={busy} onClick={() => join(r.code, r.host)}>
+                <span className="block truncate">{r.title}</span>
+                <span className="text-sm text-party-muted">{r.code} · {t(r.host ? 'hostBadge' : 'guestBadge')}</span>
+              </button>
+              <button className="icon-btn" aria-label={t('forget') + ' ' + r.title} onClick={() => {
+                const rest = recent.filter(item => item !== r);
+                saveList(roomKey, rest);
+                setRecent(rest);
+              }}><X size={16} /></button>
+            </div>)}
+          </section>}
         </div>
       </main>
-    </div>
+      {creating && <PartyDialog title={t('create')} onClose={() => { if (!busy) { setCreating(false); setError(''); } }}>
+        <form className="space-y-3" onSubmit={e => { e.preventDefault(); void create(); }}>
+          <input className="field" aria-label={t('partyNamePlaceholder')} value={title} onChange={e => setTitle(e.target.value)}
+            maxLength={50} placeholder={t('partyNamePlaceholder')} />
+          {(Object.keys(roomPresets) as RoomPreset[]).map(key => {
+            const Icon = icons[key];
+            return <label key={key} className="preset">
+              <Icon size={21} className="shrink-0 text-party-soft" />
+              <span className="flex-1">{t(key)}<small className="block text-party-soft">{t(`${key}Hint` as const)}</small></span>
+              <input type="radio" name="preset" checked={preset === key} onChange={() => setPreset(key)} />
+            </label>;
+          })}
+          <p className="text-sm text-party-muted">{t('presetHint')}</p>
+          {error && <p className="error" role="alert">{error}</p>}
+          <button className="primary w-full" disabled={busy}>{busy ? <Loader2 className="animate-spin" /> : t('launchHostBtn')}</button>
+        </form>
+      </PartyDialog>}
+    </>
   );
 }

@@ -1,292 +1,182 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
-import { useParams } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
+import { useParams, useRouter } from 'next/navigation';
+import { ListMusic, Search, UserRound, X, Mic2, Loader2 } from 'lucide-react';
+import { guestLimit, reactions, type GetRoomResponseDto, type QueueItem } from '@partytube/shared-types';
 import { usePartySocket } from '@/hooks/usePartySocket';
 import { Header } from '@/components/Header';
 import { LiveQueue } from '@/components/LiveQueue';
 import { SearchBar } from '@/components/SearchBar';
 import { NicknameModal } from '@/components/NicknameModal';
 import { MembersModal } from '@/components/MembersModal';
-import { Search, Music2 } from 'lucide-react';
+import { QRCodeCard } from '@/components/QRCodeCard';
+import { Requests } from '@/components/Requests';
 import { formatDuration } from '@/lib/utils';
+import { getRoom, RoomUnavailable } from '@/lib/api';
+import { validCode, waitMinutes } from '@/lib/party';
 import { useTranslation } from '@/lib/i18n';
+import { toast } from 'sonner';
+
+const tabs = [
+  { key: 'searchTab', icon: Search },
+  { key: 'queueTab', icon: ListMusic },
+  { key: 'mine', icon: UserRound },
+] as const;
+type Tab = typeof tabs[number]['key'];
 
 export default function GuestRoomPage() {
+  const code = useParams<{ code: string }>().code.toUpperCase();
+  return <GuestRoom key={code} code={code} />;
+}
+
+function GuestRoom({ code }: { code: string }) {
   const { t } = useTranslation();
-  const params = useParams();
-  const roomCode = ((params.code as string) || '').toUpperCase();
-
-  const [nickname, setNickname] = useState<string>('');
-  const [hasNickname, setHasNickname] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<'search' | 'queue'>('search');
-  const [showMembersModal, setShowMembersModal] = useState<boolean>(false);
-
-  // Scrubber state on mobile
-  const [scrubVal, setScrubVal] = useState<number | null>(null);
-  const pendingScrub = useRef<number | null>(null);
+  const router = useRouter();
+  const [room, setRoom] = useState<GetRoomResponseDto>();
+  const [failure, setFailure] = useState<'missing' | 'offline'>();
+  const [attempt, setAttempt] = useState(0);
+  const [nickname, setNickname] = useState('');
+  const [dialog, setDialog] = useState<'name' | 'members' | 'qr'>();
+  const [tab, setTab] = useState<Tab>('searchTab');
+  const [preview, setPreview] = useState<number>();
+  const [cooldown, setCooldown] = useState(false);
+  const notified = useRef('');
+  const scroll = useRef<Record<Tab, number>>({ searchTab: 0, queueTab: 0, mine: 0 });
+  const storage = 'partytube_name_' + code;
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const stored = sessionStorage.getItem('partytube_nickname');
-      if (stored) {
-        setNickname(stored);
-        setHasNickname(true);
-      }
+    if (!validCode(code)) { setFailure('missing'); return; }
+    let active = true;
+    setFailure(undefined);
+    getRoom(code).then(data => {
+      if (!active) return;
+      setRoom(data);
+      try { setNickname(sessionStorage.getItem(storage) || ''); } catch {}
+    }).catch(err => { if (active) setFailure(err instanceof RoomUnavailable ? 'missing' : 'offline'); });
+    return () => { active = false; };
+  }, [code, attempt, storage]);
+
+  const socket = usePartySocket({ roomCode: code, nickname, role: 'guest' });
+  const { me, settings, queue, currentTrack, requests, isConnected, currentTime, duration, skipVote } = socket;
+  const owns = (track: QueueItem) => !!me?.requesterId && track.requesterId === me.requesterId;
+  const requested = requests.filter(owns);
+  const position = queue.findIndex(owns);
+  const count = requested.length + queue.filter(owns).length;
+  const remaining = socket.isPlaying && socket.playbackDevice?.socketId ? duration - currentTime : 0;
+  const eta = position < 0 ? null : waitMinutes(queue, position, remaining);
+  const blocked = !isConnected || count >= guestLimit;
+  const next = position === 0 ? queue[0].id : '';
+  useEffect(() => {
+    if (next && next !== notified.current) {
+      notified.current = next;
+      toast.success(t('nextUp'), { description: queue[0].title, duration: 6000 });
     }
-  }, []);
+  }, [next, queue, t]);
+  useEffect(() => { setPreview(undefined); }, [currentTrack?.id]);
+  useEffect(() => {
+    if (!cooldown) return;
+    const timer = setTimeout(() => setCooldown(false), 1300);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
 
-  const handleNicknameConfirm = (name: string) => {
-    setNickname(name);
-    setHasNickname(true);
-    if (typeof window !== 'undefined') {
-      sessionStorage.setItem('partytube_nickname', name);
-    }
-  };
+  function go(key: Tab) {
+    scroll.current[tab] = window.scrollY;
+    setTab(key);
+    requestAnimationFrame(() => window.scrollTo(0, key === tab ? 0 : scroll.current[key]));
+  }
 
-  const {
-    isConnected,
-    settings, requests, skipVote, hasSkipVote, voteSkip,
-    queue,
-    history,
-    members,
-    currentTrack,
-    guestCount,
-    currentTime,
-    duration,
-    seekTrack,
-    addToQueue,
-    removeFromQueue,
-  } = usePartySocket({
-    roomCode,
-    nickname: hasNickname ? nickname : '',
-    role: 'guest',
-  });
+  const edit = () => router.replace('/?code=' + encodeURIComponent(code));
+  if (failure || socket.joinError) return <><Header /><main className="mx-auto max-w-sm px-5 pt-20 text-center space-y-4">
+    <h1 className="text-xl" role="alert">{t(failure ?? 'missing')}</h1>
+    {failure === 'offline' && <button className="primary w-full" onClick={() => setAttempt(attempt + 1)}>{t('retry')}</button>}
+    <button className="secondary w-full" onClick={edit}>{t('editCode')}</button>
+  </main></>;
+  if (!room) return <main className="grid min-h-dvh place-content-center gap-3 text-center"><Loader2 className="animate-spin mx-auto" />{t('tvConnecting')}</main>;
+  const namePrompt = <NicknameModal title={room.title || code} initial={nickname}
+    onClose={() => nickname ? setDialog(undefined) : edit()}
+    onConfirm={name => {
+      try { sessionStorage.setItem(storage, name); } catch {}
+      setNickname(name);
+      setDialog(undefined);
+    }} />;
+  if (!nickname) return namePrompt;
 
-  const displayTime = scrubVal ?? currentTime;
-  const progressPercent = duration > 0 ? (displayTime / duration) * 100 : 0;
-
-  const handleMobileScrubCommit = () => {
-    if (pendingScrub.current !== null) seekTrack(pendingScrub.current);
-    pendingScrub.current = null;
-    setScrubVal(null);
-  };
-
-  return (
-    <div className="min-h-screen bg-party-dark flex flex-col pb-20 sm:pb-8">
-      {/* Nickname Prompt Modal */}
-      <NicknameModal
-        isOpen={!hasNickname}
-        onConfirm={handleNicknameConfirm}
-      />
-
-      {/* Members Modal */}
-      {showMembersModal && (
-        <MembersModal
-          isOpen={showMembersModal}
-          onClose={() => setShowMembersModal(false)}
-          members={members}
-          roomCode={roomCode}
-        />
-      )}
-
-      {/* Top Header */}
-      <Header
-        roomCode={roomCode}
-        guestCount={guestCount}
-        isConnected={isConnected}
-        isHost={false}
-        onOpenMembers={() => setShowMembersModal(true)}
-      />
-
-      {/* Main Content Area */}
-      <main className="flex-1 max-w-2xl w-full mx-auto p-4 sm:p-6 space-y-4">
-        {/* Guest Profile Greeting */}
-        {hasNickname && (
-          <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-party-card border border-party-glowBorder/80">
-            <div className="flex items-center gap-2 text-xs text-gray-300">
-              <span className="w-6 h-6 rounded-md bg-party-neonPurple/20 text-party-neonPurple flex items-center justify-center text-[10px] font-bold">
-                {nickname.charAt(0).toUpperCase()}
-              </span>
-              <span>{t('queuingAs')} <strong className="text-party-neonCyan">{nickname}</strong></span>
-            </div>
-            <button
-              onClick={() => setHasNickname(false)}
-              className="text-[11px] font-medium text-gray-400 hover:text-white transition"
-            >
-              {t('changeName')}
-            </button>
-          </div>
-        )}
-
-        {currentTrack && settings.skipMode !== 'off' && (
-          <div className="flex items-center justify-between gap-2 rounded-xl bg-party-card p-3 text-sm">
-            <span aria-live="polite">
-              {t('voteCount', { count: skipVote.voters.length, threshold: settings.skipThreshold })}
-            </span>
-            <button type="button" onClick={voteSkip} disabled={!isConnected} aria-pressed={hasSkipVote}
-              className="rounded-lg bg-party-neonPurple min-h-11 px-3 py-1.5 text-xs disabled:opacity-50">
-              {t(hasSkipVote ? 'voteUndo' : 'skipVoting')}
-            </button>
-          </div>
-        )}
-        {requests.some((request) => request.addedBy === nickname) && (
-          <p className="text-xs text-gray-300">
-            {t('pendingRequests')} ({requests.filter((request) => request.addedBy === nickname).length})
-          </p>
-        )}
-
-        {/* Tab Switcher */}
-        <div className="flex p-1 rounded-xl bg-party-card border border-party-glowBorder">
-          <button
-            onClick={() => setActiveTab('search')}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition-all ${
-              activeTab === 'search'
-                ? 'bg-party-neonPurple text-white shadow-sm'
-                : 'text-gray-400 hover:text-white'
-            }`}
-          >
-            <Search className="h-3.5 w-3.5" /> {t('searchTab')}
-          </button>
-          <button
-            onClick={() => setActiveTab('queue')}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition-all ${
-              activeTab === 'queue'
-                ? 'bg-party-neonPurple text-white shadow-sm'
-                : 'text-gray-400 hover:text-white'
-            }`}
-          >
-            <Music2 className="h-3.5 w-3.5" /> {t('queueTab')} ({queue.length})
-          </button>
+  const commit = (value: string) => { socket.seekTrack(Number(value)); setPreview(undefined); };
+  const close = () => setDialog(undefined);
+  return <>
+    <Header roomCode={code} guestCount={socket.guestCount} isConnected={isConnected}
+      onOpenMembers={() => setDialog('members')} onOpenQR={() => setDialog('qr')} />
+    {dialog === 'name' && namePrompt}
+    {dialog === 'members' && <MembersModal members={socket.members} onClose={close} />}
+    {dialog === 'qr' && <QRCodeCard roomCode={code} onClose={close} />}
+    <main className="guest-shell">
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="truncate font-semibold">{room.title}</h1>
+        <span className="text-xs shrink-0 text-party-soft">{t('quota', { count, limit: guestLimit })}</span>
+      </div>
+      {currentTrack && <section className="playing">
+        <div className="flex justify-between gap-2 items-center text-sm">
+          <span className="text-party-accent">{t(socket.isPlaying ? 'nowPlaying' : 'pausePlayback')}</span>
+          <span className="truncate text-party-soft">{currentTrack.singer || currentTrack.addedBy}</span>
         </div>
-
-        {/* Tab Content */}
-        {activeTab === 'search' ? (
-          <div className="space-y-3.5">
-            <div className="p-4 rounded-2xl bg-party-card border border-party-glowBorder">
-              <SearchBar karaoke={settings.karaoke}
-                defaultSinger={nickname}
-                needsApproval={settings.guestApproval}
-                unavailableVideos={new Set([...queue, ...requests].map((track) => track.videoId))}
-                onAddSong={(item) => {
-                  addToQueue({
-                    ...item,
-                    addedBy: nickname || 'Party Guest',
-                  });
-                }}
-              />
-            </div>
-
-            {/* Now Playing Teaser with Collaborative Seeker (Q1 Option B) */}
-            {currentTrack && (
-              <div className="p-3.5 rounded-xl bg-party-card border border-party-glowBorder space-y-2.5">
-                <div
-                  onClick={() => setActiveTab('queue')}
-                  className="cursor-pointer flex items-center justify-between"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Music2 className="h-4 w-4 text-party-neonPink flex-shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-[9px] uppercase font-semibold text-party-neonPink">{t('nowPlayingOnTV')}</p>
-                      <p className="text-xs font-medium text-white truncate">{currentTrack.title}</p>
-                    </div>
-                  </div>
-                  <span className="text-[11px] font-medium text-party-neonCyan flex-shrink-0 ml-2">
-                    {t('viewQueue')} →
-                  </span>
-                </div>
-
-                {/* Collaborative Scrubber Bar on Mobile */}
-                <div className="flex items-center gap-2.5 pt-1">
-                  <span className="text-[10px] font-mono text-gray-400 min-w-[28px]">
-                    {formatDuration(displayTime)}
-                  </span>
-                  <div className="relative flex-1 flex items-center cursor-pointer">
-                    <div className="w-full h-1.5 bg-gray-700/70 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-gradient-to-r from-party-neonPurple to-party-neonPink rounded-full transition-all"
-                        style={{ width: `${Math.min(100, Math.max(0, progressPercent))}%` }}
-                      />
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={duration || 100}
-                      value={displayTime}
-                      onChange={(e) => {
-                        pendingScrub.current = Number(e.target.value);
-                        setScrubVal(pendingScrub.current);
-                      }}
-                      onPointerUp={handleMobileScrubCommit}
-                      onPointerCancel={() => {
-                        pendingScrub.current = null;
-                        setScrubVal(null);
-                      }}
-                      onKeyUp={handleMobileScrubCommit}
-                      onBlur={handleMobileScrubCommit}
-                      aria-label={t('playbackPosition')}
-                      disabled={!settings.guestSeek || !isConnected}
-                      className="absolute inset-0 w-full opacity-0 cursor-pointer"
-                    />
-                  </div>
-                  <span className="text-[10px] font-mono text-gray-400 min-w-[28px]">
-                    {formatDuration(duration)}
-                  </span>
-                </div>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="space-y-4">
-            <LiveQueue
-              queue={queue}
-              history={history}
-              currentTrack={currentTrack}
-              isHost={false}
-              userNickname={nickname}
-              onRemove={removeFromQueue}
-              onRequeue={(item) => {
-                addToQueue({
-                  videoId: item.videoId,
-                  title: item.title,
-                  thumbnailUrl: item.thumbnailUrl,
-                  channelTitle: item.channelTitle,
-                  durationSeconds: item.durationSeconds,
-                  addedBy: nickname || 'Party Guest',
-                });
-              }}
-            />
-          </div>
-        )}
-      </main>
-
-      {/* Sticky Mobile Bottom Navigation */}
-      <nav className="fixed bottom-0 inset-x-0 z-40 bg-party-card border-t border-party-glowBorder sm:hidden flex items-center justify-around py-2 px-4">
-        <button
-          onClick={() => setActiveTab('search')}
-          className={`flex flex-col items-center gap-1 text-[10px] font-medium ${
-            activeTab === 'search' ? 'text-party-neonCyan font-bold' : 'text-gray-400'
-          }`}
-        >
-          <Search className="h-4 w-4" />
-          <span>{t('searchTab')}</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('queue')}
-          className={`relative flex flex-col items-center gap-1 text-[10px] font-medium ${
-            activeTab === 'queue' ? 'text-party-neonPink font-bold' : 'text-gray-400'
-          }`}
-        >
-          <Music2 className="h-4 w-4" />
-          <span>{t('queueTab')}</span>
-          {queue.length > 0 && (
-            <span className="absolute -top-1 right-2 px-1 rounded-full bg-party-neonPink text-white text-[8px] font-bold">
-              {queue.length}
-            </span>
-          )}
-        </button>
-      </nav>
-    </div>
-  );
+        <h2 className="font-semibold line-clamp-2 break-words">{currentTrack.title}</h2>
+        <div className="flex items-center gap-2 text-xs tabular-nums mt-1">
+          {formatDuration(preview ?? currentTime)}
+          {settings.guestSeek ? <input className="flex-1 min-w-0 min-h-11" type="range" aria-label={t('playbackPosition')}
+            min={0} max={duration || 1} value={preview ?? currentTime} disabled={!isConnected || !duration}
+            onChange={e => setPreview(Number(e.target.value))}
+            onPointerUp={e => commit(e.currentTarget.value)} onPointerCancel={() => setPreview(undefined)}
+            onKeyUp={e => { if (preview !== undefined) commit(e.currentTarget.value); }} />
+            : <progress className="min-w-0 flex-1 h-1.5" value={currentTime} max={duration || 1} />}
+          {formatDuration(duration)}
+        </div>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-1">
+          <div className="flex">{reactions.map(emoji => <button key={emoji} className="icon-btn text-xl"
+            disabled={cooldown || !isConnected} aria-label={t('sendReaction') + ' ' + emoji}
+            onClick={() => { socket.sendReaction(emoji); setCooldown(true); }}>{emoji}</button>)}</div>
+          {settings.skipMode !== 'off' && <button className="secondary !text-xs" onClick={socket.voteSkip} disabled={!isConnected}
+            aria-pressed={socket.hasSkipVote}>{t(socket.hasSkipVote ? 'voteUndo' : 'skipVoting')} {skipVote.voters.length}/{settings.skipThreshold}</button>}
+        </div>
+      </section>}
+      {isConnected && !socket.playbackDevice?.socketId && <p role="status" className="text-party-bright text-sm">{t('noPlayer')}</p>}
+      {tab !== 'mine' && (position >= 0 || requested.length > 0) && <button className="my-status" onClick={() => go('mine')}>
+        <Mic2 size={19} /><span className="flex-1 truncate text-left">{position >= 0
+          ? t('position', { n: position + 1 }) + (eta ? ' · ' + t('eta', { n: eta }) : '') + ' · ' + queue[position].title
+          : t('waiting') + ' · ' + requested[0].title}</span>→</button>}
+      {socket.declined && <div className="flex items-center gap-1 text-party-bright text-sm" role="status">
+        <p className="flex-1 break-words min-w-0">{t('declined', { title: socket.declined.title })}</p>
+        <button className="icon-btn" onClick={socket.clearDeclined} aria-label={t('close')}><X size={18} /></button>
+      </div>}
+      {me?.coHost && <p className="text-party-soft text-sm">{t('cohost')} · {t('cohostHint')}</p>}
+      {me?.coHost && <Requests items={requests} decide={socket.decideRequest} disabled={!isConnected} />}
+      <div hidden={tab !== 'searchTab'}>
+        {count >= guestLimit && <p className="text-sm mb-2 text-party-bright">{t('limit')}</p>}
+        <SearchBar firstSong={!currentTrack && !queue.length && !count} karaoke={settings.karaoke} defaultSinger={nickname} needsApproval={settings.guestApproval}
+          unavailableVideos={new Set(queue.map(item => item.videoId))} requested={new Set(requests.map(item => item.videoId))}
+          playing={currentTrack?.videoId} blocked={blocked} onAddSong={item => socket.addToQueue({ ...item, addedBy: nickname })} />
+      </div>
+      {tab === 'mine' && <>
+        <div className="flex justify-between items-center gap-2">
+          <span className="truncate">{nickname} <small className="text-party-muted">{me?.requesterId?.slice(0, 4)}</small></span>
+          <button className="secondary shrink-0" onClick={() => setDialog('name')}>{t('changeName')}</button>
+        </div>
+        {requested.map(item => <div className="queue-row" key={item.id}>
+          <div className="min-w-0 flex-1"><p className="break-words">{item.title}</p><small className="text-party-bright">{t('waiting')}</small></div>
+          <button className="icon-btn" disabled={!isConnected} aria-label={t('removeTooltip') + ' ' + item.title} onClick={() => socket.removeFromQueue(item.id)}><X size={19} /></button>
+        </div>)}
+      </>}
+      {tab !== 'searchTab' && <LiveQueue key={tab} queue={queue} history={socket.history}
+        mine={tab === 'mine'} isHost={me?.coHost} requesterId={me?.requesterId} remaining={remaining}
+        onSearch={() => go('searchTab')} blocked={blocked}
+        onRemove={isConnected ? socket.removeFromQueue : undefined}
+        onReorder={tab === 'queueTab' && isConnected && me?.coHost && !settings.fairQueue ? socket.reorderQueue : undefined}
+        onRequeue={({ videoId, title, channelTitle, thumbnailUrl, durationSeconds }) =>
+          socket.addToQueue({ videoId, title, channelTitle, thumbnailUrl, durationSeconds, addedBy: nickname, singer: settings.karaoke ? nickname : undefined })} />}
+    </main>
+    <nav className="guest-nav">{tabs.map(({ key, icon: Icon }) =>
+      <button key={key} aria-current={tab === key ? 'page' : undefined} onClick={() => go(key)}>
+        <Icon size={20} />{t(key)}{key === 'queueTab' ? ' (' + queue.length + ')' : ''}
+      </button>)}</nav>
+  </>;
 }

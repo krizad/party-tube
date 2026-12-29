@@ -8,7 +8,7 @@ export class RoomsController {
 
   @Post()
   async createRoom(@Body() createRoomDto: CreateRoomDto) {
-    return this.roomsService.createRoom(createRoomDto.title);
+    return this.roomsService.createRoom(createRoomDto.title, createRoomDto.preset);
   }
 
   @Get(':code')

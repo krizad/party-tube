@@ -14,7 +14,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({ isPlaying }) =
       {bars.map((height, i) => (
         <div
           key={i}
-          className={`w-1.5 rounded-full bg-gradient-to-t from-party-neonPurple to-party-neonPink transition-all duration-300 ${
+          className={`w-1.5 rounded-full bg-party-accent transition-all duration-300 ${
             isPlaying ? 'animate-equalizer' : 'opacity-40'
           }`}
           style={{

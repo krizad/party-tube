@@ -6,6 +6,77 @@ export type Language = 'th' | 'en';
 
 export const translations = {
   th: {
+    switchLight: 'เปลี่ยนเป็นโหมดสว่าง',
+    switchDark: 'เปลี่ยนเป็นโหมดมืด',
+    hero: "วันนี้อยากฟังเพลงอะไร?",
+    intro: "สแกน QR บนทีวี หรือกรอกรหัสเพื่อขอเพลง",
+    create: "สร้างห้องใหม่",
+    join: "เข้าห้อง",
+    invalid: "กรอกรหัส 6 ตัวตามที่เห็นบนจอทีวี",
+    missing: "ไม่พบห้องนี้ ลองตรวจรหัสอีกครั้ง",
+    offline: "เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง",
+    retry: "ลองอีกครั้ง",
+    editCode: "แก้รหัสห้อง",
+    recent: "ห้องล่าสุด",
+    forget: "เอาออกจากรายการ",
+    friends: "ฟังกับเพื่อน",
+    karaoke: "ผลัดกันร้อง",
+    event: "คัดเพลงก่อนเล่น",
+    friendsHint: "สลับคิวตามคนขอ โหวตครบ 2 คนข้ามเพลงทันที",
+    karaokeHint: "สลับคิวตามคนขอ แสดงชื่อคนร้องและเนื้อร้องเมื่อมี ปิดโหวตข้าม",
+    eventHint: "สลับคิวตามคนขอ โฮสต์อนุมัติเพลงและยืนยันการข้ามเมื่อครบ 2 โหวต",
+    presetHint: "เฉพาะโฮสต์เลื่อนเพลงได้ เปลี่ยนได้ในตั้งค่าห้อง",
+    createFail: "สร้างห้องไม่ได้ ลองอีกครั้ง",
+    reconnect: "กำลังเชื่อมต่อใหม่…",
+    badHost: "ลิงก์โฮสต์ไม่ถูกต้อง ลองเปิดจากเครื่องที่สร้างห้อง",
+    home: "หน้าแรก",
+    mine: "เพลงของฉัน",
+    emptyMine: "เพลงที่คุณขอจะแสดงที่นี่",
+    quota: "ขอเพลงแล้ว {count}/{limit}",
+    position: "คิวที่ {n}",
+    eta: "อีกประมาณ {n} นาที",
+    nextUp: "เพลงถัดไปเป็นของคุณ",
+    waiting: "รออนุมัติ",
+    approved: "โฮสต์รับเพลง “{title}” แล้ว",
+    declined: "โฮสต์ไม่ได้รับเพลง “{title}” เข้าคิว ลองเลือกเพลงอื่นได้เลย",
+    undo: "เลิกทำ",
+    undoFail: "คืนเพลงไม่ได้ ตรวจคิวอีกครั้ง",
+    failed: "ทำรายการไม่ได้ ลองอีกครั้ง",
+    limit: "คิวของคุณเต็มแล้ว รอให้ถึงคิวก่อนขอเพิ่ม",
+    recentSearch: "ค้นหาล่าสุด",
+    favorites: "เพลงโปรด",
+    saveFav: "บันทึกเพลงโปรด",
+    unsaveFav: "เอาออกจากเพลงโปรด",
+    hintSearch: "พิมพ์อย่างน้อย 2 ตัว หรือวางลิงก์ YouTube",
+    cohost: "ผู้ช่วยโฮสต์",
+    grant: "ตั้งเป็นผู้ช่วย",
+    revoke: "ถอนสิทธิ์",
+    cohostHint: "ผู้ช่วยอนุมัติ ลบ และจัดคิวเพลงได้จนกว่าจะออกจากห้องหรือหลุดการเชื่อมต่อ",
+    remoteQR: "ขึ้น QR บนทีวี 15 วินาที",
+    recap: "สรุปปาร์ตี้",
+    recapDesc: "นับเพลงที่เล่นไปแล้วทั้งงาน รวมเพลงที่ข้าม",
+    repeats: "เพลงที่เปิดซ้ำบ่อย",
+    latestTracks: "ประวัติ 50 เพลงล่าสุด",
+    approvalHint: "โฮสต์จะตรวจเพลงที่คุณขอก่อนเพิ่มเข้าคิว",
+    firstSong: "ขอเพลงแรกของงาน",
+    tip: "ค้นหาชื่อเพลงหรือวางลิงก์ YouTube แล้วแตะหัวใจเพื่อเก็บเพลงโปรดไว้ในเครื่องนี้",
+    requesters: "คนขอเพลง",
+    uniqueSongs: "เพลงไม่ซ้ำ",
+    startDj: "ใช้เพลย์ลิสต์นี้เป็น Auto DJ",
+    stopDj: "ปิด Auto DJ",
+    djHint: "เมื่อคิวว่าง จะวนเล่นทีละเพลงจนกว่าจะปิดหรือทุกคนออกจากห้อง",
+    djOff: "ปิด Auto DJ แล้ว",
+    saveQueue: "บันทึกเพลงที่กำลังเล่นและคิวถัดไป",
+    ready: "เลือกเพลงแรกจากมือถือได้เลย",
+    sendReaction: "ส่งให้จอทีวี",
+    showMore: "ตัวเลือกเพลง",
+    you: "คุณ",
+    details: "ข้อมูลห้อง",
+    noStorage: "เบราว์เซอร์นี้บันทึกข้อมูลไม่ได้",
+    byCode: "หรือกรอกรหัสห้อง",
+    playingSoon: "ถัดไป",
+    noPlayer: "กำลังรอโฮสต์หรือทีวีเชื่อมต่อ",
+    copyFail: "คัดลอกไม่ได้ เลือกลิงก์ด้านล่างแทน",
     // Header
     appName: 'PartyTube',
     subtitle: 'ระบบคิวเพลง YouTube',
@@ -30,7 +101,7 @@ export const translations = {
     launchHostBtn: 'เปิดหน้าจอโฮสต์',
     guestCardTitle: 'เข้าร่วมปาร์ตี้ (Guest)',
     guestCardDesc: 'กรอกรหัสห้อง 6 ตัวอักษรจากหน้าจอโฮสต์เพื่อเริ่มเลือกเพลง',
-    roomCodePlaceholder: 'กรอกรหัสห้อง (เช่น PT-9X2K)',
+    roomCodePlaceholder: 'กรอกรหัสห้อง (เช่น JLGYZ7)',
     joinPartyBtn: 'เข้าสู่คิวปาร์ตี้',
     feature1Title: 'ค้นหาเพลงฟรีไม่จำกัด',
     feature1Desc: 'ค้นหาเพลงหรือวางลิงก์ YouTube ได้โดยตรง ไม่ติดโควต้าการค้นหา',
@@ -52,8 +123,8 @@ export const translations = {
     tvConnecting: "กำลังเชื่อมต่อห้อง…",
     tvReconnecting: "กำลังรอจอทีวีเชื่อมต่อใหม่…",
     tvStandby: "ห้องนี้กำลังใช้จอทีวีอีกเครื่อง",
-    invalidTvLink: "เปิดลิงก์จอทีวีที่คัดลอกจากหน้า Host",
-    otherPlayerConnected: "กำลังเล่นจากเครื่อง Host อีกเครื่อง",
+    invalidTvLink: "เปิดลิงก์จอทีวีที่คัดลอกจากหน้าโฮสต์",
+    otherPlayerConnected: "กำลังเล่นจากเครื่องโฮสต์อีกเครื่อง",
     remotePlayback: "ควบคุมเครื่องเล่น",
     playPlayback: "เล่น",
     pausePlayback: "พัก",
@@ -65,7 +136,7 @@ export const translations = {
     nowPlaying: 'กำลังเล่น',
     addedBy: 'เพิ่มโดย',
     addSongBtn: 'เพิ่มเพลงเข้าคิว',
-    showQRBtn: 'แสดง QR Code เต็มจอ',
+    showQRBtn: 'เชิญเพื่อน',
     addSongHostModal: 'เพิ่มเพลงจากหน้าจอโฮสต์',
     close: 'ปิด',
 
@@ -85,9 +156,9 @@ export const translations = {
     moveDown: 'เลื่อนลง',
 
     // Search Bar & Guest View
-    searchPlaceholder: 'ค้นหาชื่อเพลง, ศิลปิน หรือวางลิงก์ YouTube...',
+    searchPlaceholder: 'เพลง ศิลปิน หรือลิงก์ YouTube',
     clear: 'ล้าง',
-    linkResolved: 'ตรวจพบลำดับลิงก์ YouTube',
+    linkResolved: 'พบวิดีโอจากลิงก์ YouTube',
     add: 'เพิ่ม',
     nowPlayingOnTV: 'กำลังเล่นบนจอทีวี',
     viewQueue: 'ดูคิวเพลง',
@@ -113,7 +184,7 @@ export const translations = {
     alreadyQueued: "อยู่ในคิวแล้ว",
     requestSong: "ขอเพลง",
     searchSongs: "ค้นหาเพลง",
-    guestControlsAndVoting: "สิทธิ์ Guest และการโหวต",
+    guestControlsAndVoting: "สิทธิ์ผู้ร่วมงาน และการโหวต",
     saveHistoryName: "เพลงจากงาน {date}",
     optionalPlaylistName: "ชื่อเพลย์ลิสต์ (ไม่บังคับ)",
     choosePlaylistSongs: "เลือกเฉพาะบางเพลง",
@@ -121,20 +192,20 @@ export const translations = {
     finishSearch: "เสร็จแล้ว",
     partySettings: "ตั้งค่าห้อง",
     fairQueue: "สลับคิวตามคน",
-    guestApproval: "ให้ Host อนุมัติเพลงที่ Guest ขอ",
-    guestSeek: "อนุญาตให้ Guest เลื่อนเวลาเพลง",
+    guestApproval: "ให้โฮสต์อนุมัติเพลงก่อนเข้าคิว",
+    guestSeek: "อนุญาตให้ผู้ร่วมงาน เลื่อนเวลาเพลง",
     karaokeMode: "โหมดคาราโอเกะ",
     syncedLyrics: "เนื้อร้องตามเวลา",
     skipVoting: "โหวตข้ามเพลง",
     voteOff: "ปิด",
     voteAuto: "ข้ามอัตโนมัติเมื่อครบ",
-    voteHost: "ให้ Host ยืนยัน",
+    voteHost: "ให้โฮสต์ยืนยัน",
     voteThreshold: "จำนวนโหวตที่ต้องการ",
     voteUndo: "ถอนโหวต",
     voteCount: "{count}/{threshold} โหวต",
     confirmVotedSkip: "ยืนยันข้ามเพลง",
     saveSettings: "บันทึกการตั้งค่า",
-    songRequested: "ส่งคำขอเพลง \"{title}\" ให้ Host แล้ว",
+    songRequested: "ส่งคำขอเพลง \"{title}\" ให้โฮสต์แล้ว",
     pendingRequests: "เพลงรออนุมัติ",
     approveRequest: "อนุมัติ",
     rejectRequest: "ปฏิเสธ",
@@ -161,13 +232,84 @@ export const translations = {
     playbackPosition: 'ตำแหน่งที่เล่น',
     roomDisconnected: 'ยังไม่ได้เชื่อมต่อกับห้อง กรุณารอสักครู่แล้วลองอีกครั้ง',
     songAddedToast: 'เพิ่มเพลง "{title}" เข้าคิวแล้ว',
-    hostAddedToast: '👑 Host ได้เพิ่มเพลง "{title}" เข้าคิวแล้ว',
+    hostAddedToast: 'โฮสต์เพิ่มเพลง "{title}" เข้าคิวแล้ว',
     itemRemovedToast: 'ลบเพลงออกจากคิวแล้ว',
     skippingToast: 'กำลังข้ามเพลง...',
     joinedPartyToast: '{nickname} เข้าร่วมปาร์ตี้แล้ว',
     unembeddableToast: 'วิดีโอนี้ไม่สามารถเล่นผ่าน Embed ได้ ระบบกำลังข้ามไปเพลงถัดไป...',
   },
   en: {
+    switchLight: 'Switch to light mode',
+    switchDark: 'Switch to dark mode',
+    hero: "What’s playing tonight?",
+    intro: "Scan the TV’s QR code or enter a room code to request songs.",
+    create: "Create room",
+    join: "Join room",
+    invalid: "Enter the six characters shown on the TV.",
+    missing: "Room not found. Check the code and try again.",
+    offline: "Couldn’t connect. Check your connection and try again.",
+    retry: "Try again",
+    editCode: "Change room code",
+    recent: "Recent rooms",
+    forget: "Forget room",
+    friends: "Listen together",
+    karaoke: "Karaoke",
+    event: "Moderated",
+    friendsHint: "Rotate requests and skip at 2 votes",
+    karaokeHint: "Rotate requests, show singers and available lyrics, skip voting off",
+    eventHint: "Rotate requests, review songs and confirm skips after 2 votes",
+    presetHint: "Only the host can seek. Change this in room settings.",
+    createFail: "Could not create room. Try again.",
+    reconnect: "Reconnecting…",
+    badHost: "Invalid host link. Use the device that created the room.",
+    home: "Home",
+    mine: "My songs",
+    emptyMine: "Your requests will appear here.",
+    quota: "Requests {count}/{limit}",
+    position: "No. {n}",
+    eta: "About {n} min",
+    nextUp: "Your song is up next",
+    waiting: "Pending",
+    approved: "“{title}” was approved",
+    declined: "“{title}” wasn’t approved. Pick another song.",
+    undo: "Undo",
+    undoFail: "Could not restore. Check the queue.",
+    failed: "Could not complete this action. Try again.",
+    limit: "Your queue is full. Wait for your next song to start.",
+    recentSearch: "Recent searches",
+    favorites: "Favorites",
+    saveFav: "Save favorite",
+    unsaveFav: "Remove favorite",
+    hintSearch: "Type at least 2 characters or paste a YouTube link.",
+    cohost: "Co-host",
+    grant: "Make co-host",
+    revoke: "Revoke",
+    cohostHint: "Co-hosts can review, remove and reorder songs until they disconnect.",
+    remoteQR: "Show QR on TV for 15s",
+    recap: "Party recap",
+    recapDesc: "All past tracks, including skips",
+    repeats: "Most replayed",
+    latestTracks: "Last 50 tracks",
+    approvalHint: "The host reviews requests before adding them to the queue.",
+    firstSong: "Pick the first song",
+    tip: "Search or paste a YouTube link. Tap a heart to save favorites on this device.",
+    requesters: "Requesters",
+    uniqueSongs: "Unique songs",
+    startDj: "Use playlist for Auto DJ",
+    stopDj: "Stop Auto DJ",
+    djHint: "When the queue is empty, loop one song at a time until disabled or everyone leaves.",
+    djOff: "Auto DJ off",
+    saveQueue: "Save current and upcoming songs",
+    ready: "Pick the first song on your phone",
+    sendReaction: "Send to screen",
+    showMore: "Song options",
+    you: "You",
+    details: "Room details",
+    noStorage: "Browser storage unavailable",
+    byCode: "Or enter room code",
+    playingSoon: "Up next",
+    noPlayer: "Waiting for the host or TV",
+    copyFail: "Couldn’t copy. Select the link below.",
     // Header
     appName: 'PartyTube',
     subtitle: 'Live YouTube Queue',
@@ -192,7 +334,7 @@ export const translations = {
     launchHostBtn: 'Launch Host Screen',
     guestCardTitle: 'Join as Guest',
     guestCardDesc: 'Enter the 6-character room code from the host screen.',
-    roomCodePlaceholder: 'Enter Room Code (e.g. PT-9X2K)',
+    roomCodePlaceholder: 'Enter Room Code (e.g. JLGYZ7)',
     joinPartyBtn: 'Join Party Queue',
     feature1Title: 'Unlimited Search',
     feature1Desc: 'Search songs or paste YouTube URLs directly with no quota limits.',
@@ -227,7 +369,7 @@ export const translations = {
     nowPlaying: 'Now Playing',
     addedBy: 'Added by',
     addSongBtn: 'Add Song',
-    showQRBtn: 'Fullscreen QR',
+    showQRBtn: 'Invite friends',
     addSongHostModal: 'Add Song from Host Screen',
     close: 'Close',
 
@@ -247,7 +389,7 @@ export const translations = {
     moveDown: 'Move down',
 
     // Search Bar & Guest View
-    searchPlaceholder: 'Search song, artist, or paste YouTube link...',
+    searchPlaceholder: 'Song, artist or YouTube URL',
     clear: 'Clear',
     linkResolved: 'YouTube link detected',
     add: 'Add',
@@ -349,21 +491,17 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
   const [language, setLanguageState] = useState<Language>('th');
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem('partytube_lang') as Language;
-      if (stored === 'th' || stored === 'en') {
-        setLanguageState(stored);
-      } else {
-        localStorage.setItem('partytube_lang', 'th');
-      }
-    }
+    try {
+      const stored = localStorage.getItem('partytube_lang');
+      if (stored === 'th' || stored === 'en') setLanguageState(stored);
+    } catch { /* Keep the default language in private browsing. */ }
   }, []);
+
+  useEffect(() => { document.documentElement.lang = language; }, [language]);
 
   const setLanguage = React.useCallback((lang: Language) => {
     setLanguageState(lang);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('partytube_lang', lang);
-    }
+    try { localStorage.setItem('partytube_lang', lang); } catch { /* Session only. */ }
   }, []);
 
   const t = React.useCallback((key: TranslationKey, params?: Record<string, string | number>): string => {
@@ -371,7 +509,7 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
     let text = dict[key] || translations.th[key] || key;
     if (params) {
       Object.entries(params).forEach(([paramKey, val]) => {
-        text = text.replace(new RegExp(`\\{${paramKey}\\}`, 'g'), String(val));
+        text = text.replace(new RegExp(`\\{${paramKey}\\}`, 'g'), () => String(val));
       });
     }
     return text;

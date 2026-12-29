@@ -12,6 +12,7 @@ describe('PartyGateway room and playback state', () => {
   let skipTrack: jest.Mock;
   let createSession: jest.Mock;
   let emitToRoom: jest.Mock;
+  let reorderQueue: jest.Mock;
   let getQueue: jest.Mock;
   let getCurrentTrack: jest.Mock;
   let findRoom: jest.Mock;
@@ -24,6 +25,7 @@ describe('PartyGateway room and playback state', () => {
     findRoom = jest.fn().mockResolvedValue(room);
     writeCheckpoint = jest.fn().mockResolvedValue({ count: 1 });
     emitToRoom = jest.fn();
+    reorderQueue = jest.fn();
     getQueue = jest.fn().mockResolvedValue([]);
     getCurrentTrack = jest.fn().mockResolvedValue(null);
     const module = await Test.createTestingModule({
@@ -40,6 +42,7 @@ describe('PartyGateway room and playback state', () => {
         {
           provide: QueueService,
           useValue: {
+            reorderQueue,
             getCurrentTrack,
             getQueue,
             getHistory: jest.fn().mockResolvedValue([]),
@@ -60,6 +63,51 @@ describe('PartyGateway room and playback state', () => {
       emit: jest.fn(),
       to: jest.fn().mockReturnValue(roomChannel),
     } as unknown as Socket;
+  });
+
+  it('keeps requester identity through renames and never publishes the guest key', async () => {
+    const join = async (nickname: string, guestKey: string) => {
+      socket.emit = jest.fn();
+      await gateway.handleJoinRoom(socket, { roomCode: room.code, role: 'guest', nickname, guestKey });
+      const state = (socket.emit as jest.Mock).mock.calls.find(([event]) => event === 'room:state')[1];
+      expect(JSON.stringify(state)).not.toContain(guestKey);
+      await gateway.handleDisconnect(socket);
+      return state.members[0].requesterId;
+    };
+    const id = await join('Bob', 'a'.repeat(48));
+    expect(id).toHaveLength(64);
+    expect(await join('New name', 'a'.repeat(48))).toBe(id);
+    expect(await join('Bob', 'b'.repeat(48))).not.toBe(id);
+  });
+
+  it('only allows an appointed co-host to reorder and honors revocation', async () => {
+    const guest = { ...socket, id: 'other', emit: jest.fn() } as unknown as Socket;
+    await gateway.handleJoinRoom(socket, { roomCode: room.code, nickname: 'Host', role: 'host', hostToken: room.hostToken });
+    await gateway.handleJoinRoom(guest, { roomCode: room.code, nickname: 'Guest', role: 'guest' });
+    const target = { roomCode: room.code, socketId: guest.id, enabled: true };
+    const reorder = () => gateway.handleReorderQueue(guest, {
+      roomCode: room.code, sourceIndex: 1, destinationIndex: 0, hostToken: '',
+    });
+    gateway.handleCoHost(guest, target);
+    await reorder();
+    expect(reorderQueue).not.toHaveBeenCalled();
+    gateway.handleCoHost(socket, target);
+    await reorder();
+    expect(reorderQueue).toHaveBeenCalledWith(room.id, 1, 0);
+    gateway.handleCoHost(socket, { ...target, enabled: false });
+    await reorder();
+    expect(reorderQueue).toHaveBeenCalledTimes(1);
+    gateway.handleQr(guest, { roomCode: room.code });
+    expect(emitToRoom).not.toHaveBeenCalledWith('room:show_qr');
+  });
+
+  it('limits reaction bursts to one per guest', async () => {
+    await gateway.handleJoinRoom(socket, { roomCode: room.code, nickname: 'Bob', role: 'guest' });
+    emitToRoom.mockClear();
+    gateway.handleReaction(socket, { roomCode: room.code, emoji: '👏' });
+    gateway.handleReaction(socket, { roomCode: room.code, emoji: '🔥' });
+    expect(emitToRoom).toHaveBeenCalledTimes(1);
+    expect(emitToRoom).toHaveBeenCalledWith('room:reaction', '👏');
   });
 
   it('requires a token when joining as the host', async () => {

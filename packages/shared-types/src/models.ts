@@ -7,6 +7,8 @@ export interface RoomMember {
   nickname: string;
   role: ParticipantRole;
   isHost: boolean;
+  coHost?: boolean;
+  requesterId?: string;
   joinedAt: number;
 }
 
@@ -32,6 +34,7 @@ export interface QueueItem {
   channelTitle: string;
   durationSeconds: number;
   addedBy: string;
+  requesterId?: string | null;
   singer?: string | null;
   status: QueueStatus;
   orderIndex: number;
@@ -60,6 +63,13 @@ export interface TrackItem {
   addedBy?: string;
 }
 
+export interface PartyRecap {
+  total: number;
+  unique: number;
+  requesters: number;
+  favorites: { title: string; plays: number }[];
+}
+
 export interface RoomState {
   roomId: string;
   roomCode: string;
@@ -77,6 +87,7 @@ export interface RoomState {
   skipVote?: SkipVote;
   playbackDevice?: PlaybackDevice | null;
   displayLeaseRequired?: boolean;
+  autoDj?: string;
   status: string;
 }
 
@@ -92,11 +103,21 @@ export interface RoomSettings {
 export const defaultRoomSettings: RoomSettings = {
   fairQueue: false,
   guestApproval: false,
-  guestSeek: true,
+  guestSeek: false,
   karaoke: false,
   skipMode: 'off',
   skipThreshold: 2,
 };
+
+export const roomPresets = {
+  friends: { ...defaultRoomSettings, fairQueue: true, skipMode: 'auto' },
+  karaoke: { ...defaultRoomSettings, fairQueue: true, karaoke: true },
+  event: { ...defaultRoomSettings, fairQueue: true, guestApproval: true, skipMode: 'host' },
+} satisfies Record<string, RoomSettings>;
+export type RoomPreset = keyof typeof roomPresets;
+
+export const reactions = ['❤️', '👏', '🔥', '🎤'] as const;
+export const guestLimit = 5;
 
 export interface SkipVote {
   trackId: string | null;

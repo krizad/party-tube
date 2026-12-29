@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { guestLimit } from '@partytube/shared-types';
 import { Prisma } from '@partytube/database';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -9,25 +10,29 @@ export interface AddTrackInput {
   channelTitle: string;
   durationSeconds: number;
   addedBy: string;
+  requesterId?: string;
   isHost?: boolean;
   singer?: string;
 }
 
-const MAX_PENDING_PER_GUEST = 5;
+type Requester = { addedBy: string; requesterId?: string | null };
+export function requesterKey(track: Requester) {
+  return track.requesterId ?? track.addedBy;
+}
 const OPEN_STATUSES = ['PENDING', 'REQUESTED'];
 
-export function fairQueueOrder<T extends { addedBy: string }>(
-  pending: T[], recentTracks: { addedBy: string }[], lastRequester?: string,
+export function fairQueueOrder<T extends Requester>(
+  pending: T[], recentTracks: Requester[], lastRequester?: string,
 ): T[] {
   const lastTurn = new Map<string, number>();
-  [...recentTracks].reverse().forEach((track, index) => lastTurn.set(track.addedBy, index));
+  [...recentTracks].reverse().forEach((track, index) => lastTurn.set(requesterKey(track), index));
   if (lastRequester) lastTurn.set(lastRequester, recentTracks.length);
 
   const byRequester = new Map<string, T[]>();
   for (const track of pending) {
-    const tracks = byRequester.get(track.addedBy) ?? [];
+    const tracks = byRequester.get(requesterKey(track)) ?? [];
     tracks.push(track);
-    byRequester.set(track.addedBy, tracks);
+    byRequester.set(requesterKey(track), tracks);
   }
 
   const groups = [...byRequester.entries()].sort(([first], [second]) =>
@@ -72,6 +77,27 @@ export class QueueService {
     });
   }
 
+  async recap(roomId: string) {
+    // Summarize all plays only when requested. The live history is capped at 50.
+    const played = await this.prisma.queueItem.findMany({
+      where: { roomId, status: 'PLAYED' },
+      select: { videoId: true, title: true, addedBy: true, requesterId: true },
+      orderBy: { playedAt: 'desc' },
+    });
+    const requesters = new Set<string>();
+    const songs = new Map<string, { title: string; plays: number }>();
+    for (const item of played) {
+      if (item.requesterId || item.addedBy !== 'Auto DJ') requesters.add(requesterKey(item));
+      const song = songs.get(item.videoId) ?? { title: item.title, plays: 0 };
+      song.plays++;
+      songs.set(item.videoId, song);
+    }
+    return {
+      total: played.length, unique: songs.size, requesters: requesters.size,
+      favorites: [...songs.values()].filter(song => song.plays > 1).sort((a, b) => b.plays - a.plays).slice(0, 5),
+    };
+  }
+
   async getCurrentTrack(roomId: string) {
     return this.prisma.queueItem.findFirst({
       where: {
@@ -110,14 +136,14 @@ export class QueueService {
         const pendingCount = await tx.queueItem.count({
           where: {
             roomId,
-            addedBy: input.addedBy,
+            requesterId: input.requesterId,
             status: { in: OPEN_STATUSES },
           },
         });
 
-        if (pendingCount >= MAX_PENDING_PER_GUEST) {
+        if (pendingCount >= guestLimit) {
           throw new BadRequestException(
-            `You have reached the maximum quota of ${MAX_PENDING_PER_GUEST} pending songs! Please wait for your songs to play before adding more.`,
+            `You have reached the maximum quota of ${guestLimit} pending songs! Please wait for your songs to play before adding more.`,
           );
         }
       }
@@ -139,6 +165,7 @@ export class QueueService {
           channelTitle: input.channelTitle,
           durationSeconds: input.durationSeconds,
           addedBy: input.addedBy,
+          requesterId: input.requesterId,
           singer: room.karaoke ? input.singer : undefined,
           orderIndex: nextOrderIndex,
           status: room.guestApproval && !input.isHost ? 'REQUESTED' : 'PENDING',
@@ -186,6 +213,7 @@ export class QueueService {
       } else {
         await tx.queueItem.delete({ where: { id } });
       }
+      return request;
     });
   }
 
@@ -205,7 +233,7 @@ export class QueueService {
           data: { status: 'PLAYED', playedAt: new Date() },
         });
       }
-      return this.promoteNextTrack(tx, roomId, current?.addedBy);
+      return this.promoteNextTrack(tx, roomId, current ? requesterKey(current) : undefined);
     });
   }
 
@@ -213,19 +241,42 @@ export class QueueService {
     return this.getNextTrack(roomId, expectedTrackId);
   }
 
-  async removeTrack(roomId: string, queueItemId: string, actor: { isHost: boolean; nickname: string }) {
+  async removeTrack(roomId: string, queueItemId: string, actor: { isHost: boolean; requesterId?: string }) {
     return this.writeQueue(async (tx) => {
       const item = await tx.queueItem.findUnique({ where: { id: queueItemId } });
       if (!item || item.roomId !== roomId) {
         throw new NotFoundException('Queue item not found in this room');
       }
-      if (!actor.isHost && (!OPEN_STATUSES.includes(item.status) || item.addedBy !== actor.nickname)) {
+      if (!OPEN_STATUSES.includes(item.status) || (!actor.isHost && (!actor.requesterId || item.requesterId !== actor.requesterId))) {
         throw new ForbiddenException('You can only remove your own pending tracks');
       }
 
-      await tx.queueItem.delete({ where: { id: queueItemId } });
-      if (item.status === 'PLAYING') return this.promoteNextTrack(tx, roomId, item.addedBy);
-      return undefined;
+      return tx.queueItem.delete({ where: { id: queueItemId } });
+    });
+  }
+
+  async undoRemoval(item: Prisma.QueueItemGetPayload<{}>) {
+    return this.writeQueue(async (tx) => {
+      const where = { roomId: item.roomId, status: { in: OPEN_STATUSES } };
+      if (await tx.queueItem.count({ where: { ...where, videoId: item.videoId } }) ||
+          (item.requesterId && await tx.queueItem.count({ where: { ...where, requesterId: item.requesterId } }) >= guestLimit)) {
+        throw new BadRequestException('Cannot restore this track');
+      }
+      return tx.queueItem.create({ data: item });
+    });
+  }
+
+  // Choose a fallback only inside the transaction that verifies the room is idle.
+  async startFallback(roomId: string, track: AddTrackInput) {
+    return this.writeQueue(async (tx) => {
+      if (await tx.queueItem.findFirst({ where: { roomId, status: { in: ['PLAYING', 'PENDING'] } } })) return;
+      const { videoId, title, thumbnailUrl, channelTitle, durationSeconds } = track;
+      const item = await tx.queueItem.create({ data: {
+        roomId, videoId, title, thumbnailUrl, channelTitle, durationSeconds,
+        addedBy: 'Auto DJ', status: 'PLAYING', orderIndex: 0,
+      } });
+      await tx.room.update({ where: { id: roomId }, data: { currentQueueItemId: item.id } });
+      return item;
     });
   }
 

@@ -1,4 +1,5 @@
 export interface CreateRoomDto {
+  preset?: import('./models').RoomPreset;
   title?: string;
 }
 

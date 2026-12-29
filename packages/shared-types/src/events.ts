@@ -7,6 +7,7 @@ export interface JoinRoomPayload {
   hostToken?: string;
   displayToken?: string;
   displaySessionId?: string;
+  guestKey?: string;
 }
 
 export interface AddQueueItemPayload {

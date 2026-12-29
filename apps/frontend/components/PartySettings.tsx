@@ -20,9 +20,9 @@ export function PartySettings({ settings, onSave, onClose }: Props) {
 
   function toggle(key: typeof basic[number] | typeof permissions[number]) {
     return (
-      <label key={key} className="flex min-h-11 cursor-pointer items-center justify-between gap-4 rounded-lg bg-party-cardHover px-3 py-2 text-sm">
+      <label key={key} className="flex min-h-11 cursor-pointer items-center justify-between gap-4 rounded-lg bg-party-control px-3 py-2 text-sm">
         {t(key === 'karaoke' ? 'karaokeMode' : key)}
-        <input type="checkbox" checked={draft[key]} className="h-5 w-5 shrink-0 accent-party-neonPurple"
+        <input type="checkbox" checked={draft[key]} className="h-5 w-5 shrink-0 accent-party-accent"
           onChange={(event) => setDraft({ ...draft, [key]: event.target.checked })} />
       </label>
     );
@@ -36,7 +36,7 @@ export function PartySettings({ settings, onSave, onClose }: Props) {
         onClose();
       }}>
         {basic.map(toggle)}
-        <details className="group rounded-lg border border-party-glowBorder px-3">
+        <details className="group rounded-lg border border-party-line px-3">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
             {t('guestControlsAndVoting')}
             <ChevronDown className="h-4 w-4 group-open:rotate-180" aria-hidden="true" />
@@ -45,7 +45,7 @@ export function PartySettings({ settings, onSave, onClose }: Props) {
             {permissions.map(toggle)}
             <label className="grid gap-1 text-sm">
               {t('skipVoting')}
-              <select value={draft.skipMode} className="min-h-11 rounded-lg bg-party-cardHover px-3"
+              <select value={draft.skipMode} className="min-h-11 rounded-lg bg-party-control px-3"
                 onChange={(event) => setDraft({ ...draft, skipMode: event.target.value as RoomSettings['skipMode'] })}>
                 <option value="off">{t('voteOff')}</option>
                 <option value="auto">{t('voteAuto')}</option>
@@ -57,12 +57,12 @@ export function PartySettings({ settings, onSave, onClose }: Props) {
                 {t('voteThreshold')}
                 <input type="number" min={1} max={100} value={draft.skipThreshold || ''}
                   onChange={(event) => setDraft({ ...draft, skipThreshold: Number(event.target.value) })}
-                  className="min-h-11 rounded-lg bg-party-cardHover px-3" />
+                  className="min-h-11 rounded-lg bg-party-control px-3" />
               </label>
             )}
           </div>
         </details>
-        <button type="submit" className="min-h-11 w-full rounded-lg bg-party-neonPurple px-3 py-2 text-sm font-semibold">
+        <button type="submit" className="primary w-full">
           {t('saveSettings')}
         </button>
       </form>

@@ -18,7 +18,7 @@ model Room {
   displayLeaseUntil    DateTime?
   fairQueue            Boolean        @default(false)
   guestApproval        Boolean        @default(false)
-  guestSeek            Boolean        @default(true)
+  guestSeek            Boolean        @default(false)
   karaoke              Boolean        @default(false)
   skipMode             String         @default("off")
   skipThreshold        Int            @default(2)
@@ -38,6 +38,7 @@ model QueueItem {
   channelTitle      String
   durationSeconds   Int
   addedBy           String
+  requesterId       String?
   singer            String?
   status            String    @default("PENDING")
   orderIndex        Int

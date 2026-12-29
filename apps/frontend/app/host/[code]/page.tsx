@@ -4,7 +4,10 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { usePartySocket } from '@/hooks/usePartySocket';
 import { Header } from '@/components/Header';
-import { HostPlayer } from '@/components/HostPlayer';
+import Link from 'next/link';
+import type { PartyRecap } from '@partytube/shared-types';
+import { Requests } from '@/components/Requests';
+import { HostPlayer, type HostPlayerHandle } from '@/components/HostPlayer';
 import { LiveQueue } from '@/components/LiveQueue';
 import { QRCodeCard } from '@/components/QRCodeCard';
 import { SearchBar } from '@/components/SearchBar';
@@ -13,7 +16,7 @@ import { PartySettings } from '@/components/PartySettings';
 import { PartyDialog } from '@/components/PartyDialog';
 import { TvController } from '@/components/TvController';
 import { SavedPlaylists } from '@/components/SavedPlaylists';
-import { QrCode, Plus, Settings, ListMusic, Monitor, Copy } from 'lucide-react';
+import { QrCode, Plus, Settings, ListMusic, Monitor, Copy, Maximize, ChartColumn, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from '@/lib/i18n';
 
@@ -25,6 +28,9 @@ export default function HostPage() {
   const tokenFromUrl = searchParams.get('token') || '';
 
   const [hostToken, setHostToken] = useState<string | null>(null);
+  const player = React.useRef<HostPlayerHandle>(null);
+  const [recap, setRecap] = useState<PartyRecap>();
+  const [loadingRecap, setLoadingRecap] = useState(false);
   const [showQRModal, setShowQRModal] = useState(false);
   const [showSearchModal, setShowSearchModal] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -35,12 +41,11 @@ export default function HostPage() {
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem(`partytube_host_token_${roomCode}`);
+      const key = 'partytube_host_token_' + roomCode;
+      let stored = '';
+      try { stored = localStorage.getItem(key) || sessionStorage.getItem(key) || ''; } catch {}
       const token = tokenFromUrl || stored || '';
       setHostToken(token);
-      if (tokenFromUrl) {
-        localStorage.setItem(`partytube_host_token_${roomCode}`, tokenFromUrl);
-      }
     }
   }, [roomCode, tokenFromUrl]);
 
@@ -49,6 +54,7 @@ export default function HostPage() {
   }, []);
 
   const {
+    getRecap, setCoHost, reaction, setAutoDj, showQrOnTv, roomState, joinError,
     isConnected, isPlaybackOwner, playbackDevice, playbackCommand, issuedDisplayToken,
     isPlaying, currentTime, duration, controlPlayback, seekTrack,
     settings, requests, skipVote, updateSettings, decideRequest, restorePlaylist,
@@ -73,11 +79,24 @@ export default function HostPage() {
     onSeekCommand: handleSeekCommand,
   });
 
+  useEffect(() => {
+    if (!tokenFromUrl || !isConnected) return;
+    try {
+      localStorage.setItem('partytube_host_token_' + roomCode, tokenFromUrl);
+      window.history.replaceState(null, '', window.location.pathname);
+    } catch {}
+  }, [tokenFromUrl, roomCode, isConnected]);
+
+  if (joinError || hostToken === '') return <><Header /><main className="max-w-md mx-auto text-center p-8">
+    <p role="alert">{t(joinError === 'ROOM_NOT_FOUND' ? 'missing' : 'badHost')}</p>
+    <Link className="secondary mt-4" href="/">{t('home')}</Link>
+  </main></>;
+
   const tvPath = issuedDisplayToken ? `/display/${encodeURIComponent(roomCode)}#${issuedDisplayToken}` : '';
   const tvLink = tvPath && typeof window !== 'undefined' ? new URL(tvPath, window.location.origin).href : '';
 
   return (
-    <div className="min-h-screen bg-party-dark flex flex-col">
+    <div className="min-h-screen bg-party-canvas flex flex-col">
       <Header
         roomCode={roomCode}
         guestCount={guestCount}
@@ -88,14 +107,18 @@ export default function HostPage() {
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-8 flex flex-col space-y-3.5">
+        <div className="lg:col-span-8 min-w-0 flex flex-col space-y-3.5">
+          <div className="flex gap-2 justify-between items-center">
+            <h1 className="text-xl font-semibold truncate">{roomState?.title || roomCode}</h1>
+            <button className="secondary shrink-0" onClick={() => setShowMembersModal(true)}><Users size={16} />{t('membersTitle')}</button>
+          </div>
           {isPlaybackOwner ? (
-            <HostPlayer
+            <HostPlayer ref={player} reaction={reaction} title={roomState?.title}
               currentTrack={currentTrack}
               initialPlayback={playbackDevice?.checkpoint}
               playbackCommand={playbackCommand}
               karaoke={settings.karaoke}
-              nextSinger={queue[0]?.singer}
+              nextSinger={queue[0]?.singer || queue[0]?.addedBy}
               onEnded={notifyPlayerEnded}
               onSkip={skipTrack}
               onError={notifyPlaybackError}
@@ -110,53 +133,55 @@ export default function HostPage() {
               onPlayPause={() => controlPlayback(isPlaying ? 'paused' : 'playing')} onSeek={seekTrack} onSkip={skipTrack} />
           )}
 
-          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-party-glowBorder bg-party-card p-3">
-            <button onClick={() => setShowSearchModal(true)}
-              className="flex min-h-11 items-center gap-2 rounded-xl bg-party-neonPurple px-4 text-sm font-semibold text-white hover:bg-purple-600">
+          <div className="host-tools">
+            <button disabled={!isConnected} onClick={() => setShowSearchModal(true)}
+              className="primary">
               <Plus className="h-4 w-4" aria-hidden="true" /> {t('addSongBtn')}
             </button>
             <button onClick={() => setShowQRModal(true)}
-              className="flex min-h-11 items-center gap-2 rounded-xl bg-party-cardHover px-3 text-sm">
-              <QrCode className="h-4 w-4 text-party-neonPink" aria-hidden="true" /> {t('showQRBtn')}
+              className="flex min-h-11 items-center gap-2 rounded-xl bg-party-control px-3 text-sm">
+              <QrCode className="h-4 w-4 text-party-muted" aria-hidden="true" /> {t('showQRBtn')}
             </button>
+            {isPlaybackOwner && <button className="secondary" onClick={() => player.current?.toggleFullscreen()}><Maximize size={16} /> {t('tvFullscreen')}</button>}
+            {isConnected && playbackDevice?.role === 'display' && playbackDevice.socketId &&
+              <button className="secondary" onClick={showQrOnTv}><QrCode size={16} />{t('remoteQR')}</button>}
             <button type="button" onClick={() => setShowTvLink(true)} disabled={!isConnected || !tvPath}
-              className="flex min-h-11 items-center gap-2 rounded-xl bg-party-cardHover px-3 text-sm disabled:opacity-50">
-              <Monitor className="h-4 w-4 text-party-neonCyan" aria-hidden="true" /> {t('openTvScreen')}
+              className="flex min-h-11 items-center gap-2 rounded-xl bg-party-control px-3 text-sm disabled:opacity-50">
+              <Monitor className="h-4 w-4 text-party-soft" aria-hidden="true" /> {t('openTvScreen')}
             </button>
-            <div className="flex flex-wrap gap-1 sm:ml-auto">
+            <div className="contents">
               <button onClick={() => setShowSettings(true)} disabled={!isConnected}
-                className="flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm hover:bg-party-cardHover disabled:opacity-50">
+                className="flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm hover:bg-party-control disabled:opacity-50">
                 <Settings className="h-4 w-4" aria-hidden="true" /> {t('partySettings')}
               </button>
-              <button onClick={() => setShowPlaylists(true)}
-                className="flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm hover:bg-party-cardHover">
+              <button disabled={!isConnected} onClick={() => setShowPlaylists(true)}
+                className="flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm hover:bg-party-control">
                 <ListMusic className="h-4 w-4" aria-hidden="true" /> {t('savedPlaylists')}
               </button>
+              <button className="secondary" disabled={!isConnected || loadingRecap} onClick={async () => {
+                setLoadingRecap(true);
+                try { setRecap(await getRecap()); } catch { toast.error(t('failed')); }
+                finally { setLoadingRecap(false); }
+              }}><ChartColumn size={17} /> {t('recap')}</button>
             </div>
           </div>
+          {roomState?.autoDj && <div className="flex gap-2 items-center justify-between text-sm text-party-accent">
+            <span className="truncate">Auto DJ · {roomState.autoDj}</span>
+            <button className="secondary shrink-0" disabled={!isConnected} onClick={() => setAutoDj('', [])}>{t('stopDj')}</button>
+          </div>}
         </div>
 
-        <div className="lg:col-span-4 flex flex-col space-y-5">
-          {requests.length > 0 && (
-            <section className="space-y-2 rounded-xl border border-party-glowBorder bg-party-card p-3">
-              <h2 className="text-sm font-semibold">{t('pendingRequests')} ({requests.length})</h2>
-              {requests.map((request) => (
-                <div key={request.id} className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="flex-1">{request.title} · {request.addedBy}</span>
-                  {request.singer && <span>{t('sungBy', { name: request.singer })}</span>}
-                  <button onClick={() => decideRequest(request.id, true)} className="min-h-11 rounded-lg bg-party-neonPurple px-3">{t('approveRequest')}</button>
-                  <button onClick={() => decideRequest(request.id, false)} className="min-h-11 rounded-lg bg-party-cardHover px-3">{t('rejectRequest')}</button>
-                </div>
-              ))}
-            </section>
-          )}
+        <div className="lg:col-span-4 min-w-0 flex flex-col space-y-5">
+          <Requests items={requests} decide={decideRequest} disabled={!isConnected} />
           <LiveQueue
             queue={queue}
             history={history}
             currentTrack={currentTrack}
             isHost={true}
-            onRemove={removeFromQueue}
-            onReorder={settings.fairQueue ? undefined : reorderQueue}
+            onRemove={isConnected ? removeFromQueue : undefined}
+            onSearch={isConnected ? () => setShowSearchModal(true) : undefined}
+            blocked={!isConnected}
+            onReorder={!isConnected || settings.fairQueue ? undefined : reorderQueue}
             onRequeue={(item) => {
               addToQueue({
                 videoId: item.videoId,
@@ -174,23 +199,42 @@ export default function HostPage() {
             <div className="flex items-center justify-between gap-2 rounded-xl bg-party-card p-3 text-sm">
               <span>{t('skipVoting')} {t('voteCount', { count: skipVote.voters.length, threshold: settings.skipThreshold })}</span>
               {settings.skipMode === 'host' && skipVote.voters.length >= settings.skipThreshold && (
-                <button onClick={skipTrack} className="rounded-lg bg-party-neonPurple px-2 py-1 text-xs">
+                <button disabled={!isConnected} onClick={skipTrack} className="primary">
                   {t('confirmVotedSkip')}
                 </button>
               )}
             </div>
           )}
-          <div className="hidden lg:block">
+          {(!isPlaybackOwner || currentTrack) && <div className="hidden lg:block">
             <QRCodeCard roomCode={roomCode} />
-          </div>
+          </div>}
         </div>
       </main>
 
+      {recap && <PartyDialog title={t('recap')} onClose={() => setRecap(undefined)}>
+        <p className="text-sm text-party-soft">{t('recapDesc')}</p>
+        <div className="grid grid-cols-3 gap-2 my-4 text-center">
+          {[[recap.total, t('songsUnit')], [recap.unique, t('uniqueSongs')], [recap.requesters, t('requesters')]]
+            .map(([n, label]) => <div className="rounded-xl py-3 bg-party-control text-xs" key={label}>
+              <strong className="block text-2xl text-party-ink">{n}</strong>{label}</div>)}
+        </div>
+        {recap.favorites.length > 0 && <>
+          <h3 className="text-party-soft mb-1">{t('repeats')}</h3>
+          {recap.favorites.map((song, i) => <div key={i} className="flex justify-between gap-4 text-sm py-1">
+            <span className="min-w-0 break-words">{song.title}</span><strong>×{song.plays}</strong>
+          </div>)}
+        </>}
+        {history.length > 0 && <h3 className="text-party-soft mt-4 mb-1">{t(history.length < recap.total ? 'latestTracks' : 'historyTab')}</h3>}
+        {history.length === 0 && <p>{t('historyEmpty')}</p>}
+        {history.map(item => <p className="text-sm break-words py-2 border-t border-party-line" key={item.id}>
+          {item.title} <span className="text-party-soft"> · {item.addedBy}</span></p>)}
+      </PartyDialog>}
+
       {showTvLink && tvLink && (
         <PartyDialog title={t('openTvScreen')} onClose={() => setShowTvLink(false)}>
-          <p className="mb-3 text-sm text-gray-300">{t('tvLinkHelp')}</p>
+          <p className="mb-3 text-sm text-party-soft">{t('tvLinkHelp')}</p>
           <input readOnly value={tvLink} aria-label={t('tvScreenLink')} onFocus={(event) => event.target.select()}
-            className="min-h-11 w-full rounded-lg bg-party-cardHover px-3 text-sm text-gray-200" />
+            className="min-h-11 w-full rounded-lg bg-party-control px-3 text-sm text-party-ink" />
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" onClick={async () => {
               try {
@@ -199,11 +243,11 @@ export default function HostPage() {
               } catch {
                 toast.info(t('selectTvLink'));
               }
-            }} className="flex min-h-11 items-center gap-2 rounded-lg bg-party-neonPurple px-3 text-sm font-semibold">
+            }} className="primary">
               <Copy className="h-4 w-4" aria-hidden="true" /> {t('copyTvLink')}
             </button>
             <a href={tvPath} target="_blank" rel="noopener noreferrer"
-              className="flex min-h-11 items-center rounded-lg bg-party-cardHover px-3 text-sm">{t('openInNewTab')}</a>
+              className="flex min-h-11 items-center rounded-lg bg-party-control px-3 text-sm">{t('openInNewTab')}</a>
           </div>
         </PartyDialog>
       )}
@@ -212,35 +256,34 @@ export default function HostPage() {
         <PartySettings settings={settings} onSave={updateSettings} onClose={() => setShowSettings(false)} />
       )}
       {showPlaylists && (
-        <SavedPlaylists history={history} onRestore={restorePlaylist} onClose={() => setShowPlaylists(false)} />
+        <SavedPlaylists history={history} upcoming={currentTrack ? [currentTrack, ...queue] : queue} onDj={setAutoDj} onRestore={restorePlaylist} onClose={() => setShowPlaylists(false)} />
       )}
 
       {showQRModal && (
         <QRCodeCard
           roomCode={roomCode}
-          isModal={true}
           onClose={() => setShowQRModal(false)}
         />
       )}
 
       {showMembersModal && (
         <MembersModal
-          isOpen={showMembersModal}
+          onGrant={isConnected ? setCoHost : undefined}
           onClose={() => setShowMembersModal(false)}
           members={members}
-          roomCode={roomCode}
         />
       )}
 
       {showSearchModal && (
         <PartyDialog title={t('addSongHostModal')} onClose={() => setShowSearchModal(false)}>
           <SearchBar karaoke={settings.karaoke} focusOnOpen
-            unavailableVideos={new Set([...queue, ...requests].map((track) => track.videoId))}
+            unavailableVideos={new Set(queue.map(track => track.videoId))}
+            requested={new Set(requests.map(track => track.videoId))} playing={currentTrack?.videoId} blocked={!isConnected}
             onAddSong={(song) => addToQueue({ ...song, addedBy: 'Host (TV)' })}
           />
-          <div className="mt-4 flex justify-end border-t border-party-glowBorder pt-3">
+          <div className="mt-4 flex justify-end border-t border-party-line pt-3">
             <button onClick={() => setShowSearchModal(false)}
-              className="min-h-11 rounded-lg bg-party-cardHover px-4 text-sm">
+              className="min-h-11 rounded-lg bg-party-control px-4 text-sm">
               {t('finishSearch')}
             </button>
           </div>

@@ -1,4 +1,5 @@
 import {
+  RoomPreset,
   CreateRoomResponseDto,
   GetRoomResponseDto,
   SearchVideoResponseDto,
@@ -22,11 +23,11 @@ function apiUrl(path: string): string {
   return origin + path;
 }
 
-export async function createRoom(title?: string): Promise<CreateRoomResponseDto> {
+export async function createRoom(title?: string, preset?: RoomPreset): Promise<CreateRoomResponseDto> {
   const res = await fetch(apiUrl('/api/rooms'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title }),
+    body: JSON.stringify({ title, preset }),
   });
 
   if (!res.ok) {
@@ -37,13 +38,15 @@ export async function createRoom(title?: string): Promise<CreateRoomResponseDto>
   return res.json();
 }
 
+export class RoomUnavailable extends Error {}
+
 export async function getRoom(code: string): Promise<GetRoomResponseDto> {
-  const res = await fetch(apiUrl(`/api/rooms/${encodeURIComponent(code)}`));
-  if (!res.ok) {
-    const error = await res.json().catch(() => ({ message: 'Room not found' }));
-    throw new Error(error.message || 'Room not found');
-  }
-  return res.json();
+  const res = await fetch(apiUrl(`/api/rooms/${encodeURIComponent(code)}`), { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+  if (res.status === 404) throw new RoomUnavailable();
+  if (!res.ok) throw new Error('Room lookup failed');
+  const room = await res.json();
+  if (room.status !== 'ACTIVE') throw new RoomUnavailable();
+  return room;
 }
 
 export async function searchYouTube(query: string, signal?: AbortSignal): Promise<SearchVideoResponseDto> {

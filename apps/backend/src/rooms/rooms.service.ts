@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { roomPresets, type RoomPreset, defaultRoomSettings } from '@partytube/shared-types';
 import * as crypto from 'crypto';
 
 @Injectable()
@@ -19,7 +20,7 @@ export class RoomsService {
     return crypto.randomBytes(24).toString('hex');
   }
 
-  async createRoom(title?: string) {
+  async createRoom(title?: string, preset?: RoomPreset) {
     let code = this.generateRoomCode();
     let collision = await this.prisma.room.findUnique({ where: { code } });
 
@@ -37,7 +38,8 @@ export class RoomsService {
       data: {
         code,
         hostToken,
-        title: title || `Party ${code}`,
+        ...(preset ? roomPresets[preset] : defaultRoomSettings),
+        title: title?.trim() || `Party ${code}`,
         status: 'ACTIVE',
       },
     });
@@ -55,17 +57,7 @@ export class RoomsService {
     const room = await this.prisma.room.findUnique({
       where: { code: normalizedCode },
       include: {
-        queueItems: {
-          where: {
-            status: {
-              in: ['PENDING', 'PLAYING'],
-            },
-          },
-          orderBy: {
-            orderIndex: 'asc',
-          },
-        },
-        sessions: true,
+        _count: { select: { queueItems: { where: { status: { in: ['PENDING', 'PLAYING'] } } }, sessions: true } },
       },
     });
 
@@ -79,8 +71,8 @@ export class RoomsService {
       title: room.title,
       status: room.status,
       currentQueueItemId: room.currentQueueItemId,
-      queueLength: room.queueItems.length,
-      guestCount: room.sessions.length,
+      queueLength: room._count.queueItems,
+      guestCount: room._count.sessions,
     };
   }
 

@@ -189,12 +189,49 @@ describe('QueueService', () => {
 
   it('prevents a guest from removing another guest’s queued track', async () => {
     mockPrismaService.queueItem.findUnique.mockResolvedValueOnce({
-      id: 'pending', roomId: 'room-1', status: 'PENDING', addedBy: 'Alice',
+      id: 'pending', roomId: 'room-1', status: 'PENDING', addedBy: 'Bob', requesterId: 'another-bob',
     });
 
-    await expect(service.removeTrack('room-1', 'pending', { isHost: false, nickname: 'Bob' }))
+    await expect(service.removeTrack('room-1', 'pending', { isHost: false, requesterId: 'bob-id' }))
       .rejects.toThrow('You can only remove your own pending tracks');
     expect(mockPrismaService.queueItem.delete).not.toHaveBeenCalled();
+  });
+
+  it('rotates duplicate names by identity even after a rename', () => {
+    const song = (requesterId: string, addedBy = 'Bob') => ({ requesterId, addedBy });
+    expect(fairQueueOrder([song('a'), song('a', 'New name'), song('b')], [], 'a')
+      .map(item => item.requesterId)).toEqual(['b', 'a', 'a']);
+  });
+
+  it('includes older plays and repeat tracks in the recap without counting Auto DJ as a person', async () => {
+    const song = { videoId: 'v', title: 'Song', addedBy: 'A', requesterId: '1' };
+    mockPrismaService.queueItem.findMany.mockResolvedValueOnce([
+      ...Array(50).fill(song), { ...song, requesterId: '2' },
+      { videoId: 'auto', title: 'DJ', addedBy: 'Auto DJ', requesterId: null },
+    ]);
+    expect(await service.recap('r')).toEqual({
+      total: 52, unique: 2, requesters: 2, favorites: [{ title: 'Song', plays: 51 }],
+    });
+    expect(mockPrismaService.queueItem.findMany.mock.calls[0][0].take).toBeUndefined();
+  });
+
+  it('never replaces a pending song with Auto DJ', async () => {
+    mockPrismaService.queueItem.findFirst.mockResolvedValueOnce({ status: 'PENDING' });
+    expect(await service.startFallback('r', {
+      title: 'Test', videoId: 'track', addedBy: 'Auto DJ', thumbnailUrl: '', channelTitle: '', durationSeconds: 120,
+    })).toBeUndefined();
+    expect(mockPrismaService.queueItem.create).not.toHaveBeenCalled();
+  });
+
+  it('does not let undo exceed the per-identity quota', async () => {
+    mockPrismaService.queueItem.count.mockResolvedValueOnce(0).mockResolvedValueOnce(5);
+    const song = {
+      roomId: 'r', id: 'i', requesterId: 'abc', addedBy: 'A', videoId: 'track', title: 'Test',
+      thumbnailUrl: '', channelTitle: '', durationSeconds: 120, singer: null, status: 'REQUESTED',
+      orderIndex: 1, createdAt: new Date(), playedAt: null, playbackPosition: null, playbackPaused: null,
+    };
+    await expect(service.undoRemoval(song)).rejects.toThrow(BadRequestException);
+    expect(mockPrismaService.queueItem.create).not.toHaveBeenCalled();
   });
 
   it('rejects fractional reorder indices before accessing the database', async () => {

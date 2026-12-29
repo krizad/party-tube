@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Search, Loader2, Plus, Music2, Check } from 'lucide-react';
+import { Search, Loader2, Plus, Music2, Check, Heart } from 'lucide-react';
+import { readList, saveList } from '@/lib/party';
 import { searchYouTube, getSearchSuggestions } from '@/lib/api';
 import { SearchResultItem } from '@partytube/shared-types';
 import Image from 'next/image';
@@ -14,6 +15,10 @@ interface SearchBarProps {
   defaultSinger?: string;
   needsApproval?: boolean;
   unavailableVideos?: ReadonlySet<string>;
+  requested?: ReadonlySet<string>;
+  playing?: string;
+  firstSong?: boolean;
+  blocked?: boolean;
   onAddSong: (item: {
     videoId: string;
     title: string;
@@ -24,11 +29,19 @@ interface SearchBarProps {
   }) => void;
 }
 
-export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, karaoke, focusOnOpen, defaultSinger, needsApproval, unavailableVideos }) => {
+export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, karaoke, focusOnOpen, defaultSinger, needsApproval, unavailableVideos, requested, playing, blocked, firstSong }) => {
   const { t } = useTranslation();
   const [filter, setFilter] = useState<'all' | 'original' | 'karaoke' | 'lyrics'>('all');
   const [singer, setSinger] = useState<string>();
   const singerName = singer ?? defaultSinger ?? '';
+  const [favorites, setFavorites] = useState<SearchResultItem[]>([]);
+  const [recent, setRecent] = useState<string[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    setFavorites(readList<SearchResultItem>('partytube_favorites'));
+    setRecent(readList<string>('partytube_searches'));
+  }, []);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResultItem[]>([]);
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -48,6 +61,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, karaoke, focusO
     setSuggestions([]);
     setLoading(false);
     setSearched(false);
+    setFailed(false);
 
     // Abort previous in-flight request
     if (abortControllerRef.current) {
@@ -94,13 +108,14 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, karaoke, focusO
         if (controller.signal.aborted) return;
         setResults(res.results || []);
         setSearched(true);
-
-        if (isDirectUrl && res.results.length === 1) {
-          toast.info(t('linkResolved'));
+        if (res.results.length && !isDirectUrl && trimmed.length <= 120) {
+          const next = [trimmed, ...readList<string>('partytube_searches').filter(q => q !== trimmed)].slice(0, 6);
+          saveList('partytube_searches', next);
+          setRecent(next);
         }
       } catch (err: any) {
         if (err.name !== 'AbortError') {
-          toast.error(err instanceof Error ? err.message : t('searchFailed'));
+          setFailed(true);
         }
       } finally {
         if (!controller.signal.aborted) {
@@ -117,7 +132,14 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, karaoke, focusO
         abortControllerRef.current.abort();
       }
     };
-  }, [query, filter, karaoke, t]);
+  }, [query, filter, karaoke, t, retry]);
+
+  const visible = query.trim() ? results : favorites;
+  function favorite(video: SearchResultItem, saved: boolean) {
+    const next = saved ? favorites.filter(item => item.videoId !== video.videoId) : [video, ...favorites].slice(0, 100);
+    if (!saveList('partytube_favorites', next)) toast.error(t('noStorage'));
+    setFavorites(next);
+  }
 
   const handleAdd = (video: SearchResultItem) => {
     onAddSong({
@@ -134,23 +156,23 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, karaoke, focusO
     <div className="flex flex-col w-full">
       {/* Search Input Box */}
       <div className="relative w-full">
-        <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
+        <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-party-muted">
           {loading ? (
-            <Loader2 className="h-4 w-4 animate-spin text-party-neonCyan" />
+            <Loader2 className="h-4 w-4 animate-spin text-party-soft" />
           ) : (
             <Search className="h-4 w-4" />
           )}
         </div>
 
         <input
-          type="text"
+          type="search"
           enterKeyHint="search"
           data-initial-focus={focusOnOpen ? "" : undefined}
           aria-label={t('searchSongs')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t('searchPlaceholder')}
-          className="w-full pl-9 pr-14 py-2.5 bg-party-card text-white placeholder-gray-400 rounded-xl border border-party-glowBorder focus:outline-none focus:border-party-neonPurple text-xs font-medium transition-all"
+          className="w-full min-h-12 pl-10 pr-14 py-2.5 bg-party-canvas text-party-ink placeholder-party-muted rounded-xl border border-party-edge focus:outline-none focus:border-party-accent text-base font-medium transition-all"
         />
 
         {query && (
@@ -160,7 +182,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, karaoke, focusO
               setSuggestions([]);
               setResults([]);
             }}
-            className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-xs text-gray-400 hover:text-white"
+            className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-xs text-party-muted hover:text-party-ink"
           >
             {t('clear')}
           </button>
@@ -171,7 +193,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, karaoke, focusO
         <div className="grid grid-cols-2 gap-2 mt-2">
           <select aria-label={t('searchFilter')} value={filter}
             onChange={(event) => setFilter(event.target.value as typeof filter)}
-            className="rounded-lg border border-party-glowBorder bg-party-card px-2 py-2 text-xs">
+            className="field min-w-0">
             <option value="all">{t('allSearchFilter')}</option>
             <option value="original">{t('originalFilter')}</option>
             <option value="karaoke">{t('karaokeSearchTerm')}</option>
@@ -179,7 +201,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, karaoke, focusO
           </select>
           <input aria-label={t('singerName')} placeholder={t('optionalSinger')} value={singerName} maxLength={60}
             onChange={(event) => setSinger(event.target.value)}
-            className="min-w-0 rounded-lg border border-party-glowBorder bg-party-card px-2 py-2 text-xs" />
+            className="field min-w-0" />
         </div>
       )}
 
@@ -190,9 +212,9 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, karaoke, focusO
             <button
               key={i}
               onClick={() => setQuery(sugg)}
-              className="flex-shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-party-cardHover hover:bg-party-neonPurple/20 hover:border-party-neonPurple/50 text-xs text-gray-300 hover:text-white border border-party-glowBorder/60 transition-all shadow-sm active:scale-95"
+              className="flex-shrink-0 inline-flex items-center gap-1.5 min-h-11 px-2.5 py-1 rounded-lg bg-party-control hover:bg-party-hover hover:border-party-edge text-xs text-party-soft hover:text-party-ink border border-party-line transition-all active:scale-95"
             >
-              <Music2 className="w-3 h-3 text-party-neonPink flex-shrink-0" />
+              <Music2 className="w-3 h-3 text-party-muted flex-shrink-0" />
               <span>{sugg}</span>
             </button>
           ))}
@@ -201,62 +223,61 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, karaoke, focusO
 
       {/* Direct link notice */}
       {isUrl && results.length > 0 && (
-        <div className="mt-1.5 flex items-center gap-1.5 text-xs text-party-neonPink px-1">
+        <div className="mt-1.5 flex items-center gap-1.5 text-xs text-party-muted px-1">
           <Check className="h-3 w-3" /> {t('linkResolved')}
         </div>
       )}
 
       {searched && !loading && results.length === 0 && (
-        <p role="status" className="px-1 pt-3 text-sm text-gray-300">{t('noMatchingSongs')}</p>
+        <p role="status" className="px-1 pt-3 text-sm text-party-soft">{t('noMatchingSongs')}</p>
       )}
 
-      {/* Search Results List */}
-      {results.length > 0 && (
-        <div className="mt-2.5 space-y-1.5 max-h-96 overflow-y-auto p-0.5 scrollbar-thin">
-          {results.map((video) => (
-            <div
-              key={video.videoId}
-              className="flex items-center gap-2.5 p-2 rounded-xl bg-party-card hover:bg-party-cardHover border border-party-glowBorder hover:border-party-neonPurple/40 transition-all group"
-            >
-              <div className="relative w-14 h-9 flex-shrink-0 rounded-md overflow-hidden bg-black">
-                {video.thumbnailUrl ? (
-                  <Image
-                    src={video.thumbnailUrl}
-                    alt={video.title}
-                    fill
-                    className="object-cover"
-                    unoptimized
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center bg-gray-800 text-gray-400">
-                    <Music2 className="h-3.5 w-3.5" />
-                  </div>
-                )}
-                <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-black/80 text-[9px] font-medium text-white">
-                  {video.duration}
-                </span>
+      {failed && <p role="alert" className="error mt-3">{t('searchFailed')} <button className="secondary" onClick={() => setRetry(n => n + 1)}>{t('retry')}</button></p>}
+      {query.trim().length === 1 && <p className="mt-3 text-sm text-party-muted">{t('hintSearch')}</p>}
+      {!query.trim() && !recent.length && !favorites.length && (
+        <div className="text-center mx-auto max-w-sm py-8 px-4">
+          <Heart className="mx-auto mb-3 text-party-muted" size={24} aria-hidden="true" />
+          <h3 className="font-semibold">{t(firstSong ? 'firstSong' : 'favorites')}</h3>
+          <p className="mt-2 text-sm text-party-soft leading-relaxed">{t('tip')}</p>
+          {needsApproval && <p className="mt-2 text-sm text-party-soft">{t('approvalHint')}</p>}
+        </div>
+      )}
+      {!query.trim() && recent.length > 0 && <>
+        <div className="flex items-center justify-between mt-3 text-sm">
+          <h3>{t('recentSearch')}</h3>
+          <button className="icon-btn" onClick={() => { setRecent([]); saveList('partytube_searches', []); }}>{t('clear')}</button>
+        </div>
+        <div className="flex gap-2 overflow-x-auto pb-2">{recent.map(q =>
+          <button key={q} className="secondary max-w-[80%] shrink-0" onClick={() => setQuery(q)}><span className="truncate">{q}</span></button>)}</div>
+      </>}
+      {!query.trim() && favorites.length > 0 && <h3 className="mt-4 font-semibold">{t('favorites')}</h3>}
+      {visible.length > 0 && (
+        <div className="song-results">
+          {visible.map(video => {
+            const saved = favorites.some(item => item.videoId === video.videoId);
+            const status = requested?.has(video.videoId) ? 'waiting' : unavailableVideos?.has(video.videoId)
+              ? 'alreadyQueued' : video.videoId === playing ? 'nowPlaying' : undefined;
+            return <div key={video.videoId} className="result">
+              <div className="artwork">
+                {video.thumbnailUrl ? <Image src={video.thumbnailUrl} alt="" fill className="object-cover" unoptimized /> : <Music2 size={19} />}
+                <span>{video.duration}</span>
               </div>
-
-              <div className="flex-1 min-w-0">
-                <h4 className="text-xs font-medium text-white line-clamp-1 group-hover:text-party-neonCyan transition-colors">
-                  {video.title}
-                </h4>
-                <p className="text-[11px] text-gray-400 truncate">{video.channelTitle}</p>
+              <div className="min-w-0">
+                <h4 className="text-sm font-medium line-clamp-2 break-words">{video.title}</h4>
+                <p className="text-xs text-party-muted truncate">{video.channelTitle}</p>
               </div>
-
-              <button
-                onClick={() => handleAdd(video)}
-                disabled={unavailableVideos?.has(video.videoId)}
-                className="flex min-h-11 shrink-0 items-center gap-1 rounded-lg bg-party-neonPurple px-3 text-xs font-semibold text-white hover:bg-purple-600 disabled:bg-party-cardHover disabled:text-gray-300"
-              >
-                {unavailableVideos?.has(video.videoId) ? (
-                  <><Check className="h-3.5 w-3.5" aria-hidden="true" /> {t('alreadyQueued')}</>
-                ) : (
-                  <><Plus className="h-3.5 w-3.5" aria-hidden="true" /> {t(needsApproval ? 'requestSong' : 'add')}</>
-                )}
-              </button>
-            </div>
-          ))}
+              <div className="actions">
+                <button className="icon-btn" aria-pressed={saved} aria-label={t(saved ? 'unsaveFav' : 'saveFav') + ' ' + video.title}
+                  onClick={() => favorite(video, saved)}>
+                  <Heart size={19} className={saved ? 'text-party-accent fill-current' : ''} />
+                </button>
+                <button className={status ? 'secondary song-status' : 'secondary'} disabled={Boolean(status || blocked)} onClick={() => handleAdd(video)}>
+                  {status ? <Check size={15} /> : <Plus size={16} className="text-party-accent" />}
+                  {t(status ?? (needsApproval ? 'requestSong' : 'add'))}
+                </button>
+              </div>
+            </div>;
+          })}
         </div>
       )}
     </div>

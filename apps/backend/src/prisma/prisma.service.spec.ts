@@ -43,12 +43,13 @@ describe('PrismaService schema synchronization', () => {
       'Room.karaoke',
       'Room.skipMode',
       'Room.skipThreshold',
+      'QueueItem.requesterId',
       'QueueItem.singer',
       'QueueItem.playbackPosition',
       'QueueItem.playbackPaused',
       'GuestSession.ipHash',
     ]);
-    expect(executeRawUnsafe).toHaveBeenCalledTimes(12);
+    expect(executeRawUnsafe).toHaveBeenCalledTimes(13);
     expect(executeRawUnsafe).toHaveBeenCalledWith(
       'ALTER TABLE `Room` ADD COLUMN `fairQueue` BOOLEAN NOT NULL DEFAULT FALSE',
     );
@@ -76,6 +77,7 @@ describe('PrismaService schema synchronization', () => {
         { tableName: 'Room', columnName: 'karaoke' },
         { tableName: 'Room', columnName: 'skipMode' },
         { tableName: 'Room', columnName: 'skipThreshold' },
+        { tableName: 'QueueItem', columnName: 'requesterId' },
         { tableName: 'QueueItem', columnName: 'singer' },
         { tableName: 'QueueItem', columnName: 'playbackPosition' },
         { tableName: 'QueueItem', columnName: 'playbackPaused' },
@@ -103,6 +105,7 @@ describe('PrismaService schema synchronization', () => {
         { tableName: 'Room', columnName: 'karaoke' },
         { tableName: 'Room', columnName: 'skipMode' },
         { tableName: 'Room', columnName: 'skipThreshold' },
+        { tableName: 'QueueItem', columnName: 'requesterId' },
         { tableName: 'QueueItem', columnName: 'singer' },
         { tableName: 'QueueItem', columnName: 'playbackPosition' },
         { tableName: 'QueueItem', columnName: 'playbackPaused' },
@@ -128,6 +131,7 @@ describe('PrismaService schema synchronization', () => {
         { tableName: 'Room', columnName: 'karaoke' },
         { tableName: 'Room', columnName: 'skipMode' },
         { tableName: 'Room', columnName: 'skipThreshold' },
+        { tableName: 'QueueItem', columnName: 'requesterId' },
         { tableName: 'QueueItem', columnName: 'singer' },
         { tableName: 'QueueItem', columnName: 'playbackPosition' },
         { tableName: 'QueueItem', columnName: 'playbackPaused' },

@@ -7,10 +7,10 @@ import {
   WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { randomUUID, createHmac, timingSafeEqual } from 'node:crypto';
 import { Server, Socket } from 'socket.io';
 import { HttpException, Logger } from '@nestjs/common';
-import { fairQueueOrder, QueueService } from '../queue/queue.service';
+import { requesterKey, fairQueueOrder, QueueService } from '../queue/queue.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AddQueueItemPayload,
@@ -27,6 +27,7 @@ import {
   RoomMember,
   RoomSettings,
   SkipVote,
+  reactions,
   defaultRoomSettings,
 } from '@partytube/shared-types';
 
@@ -52,7 +53,9 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
   server: Server;
 
   private readonly logger = new Logger(PartyGateway.name);
-  private socketRoomMap = new Map<string, { roomCode: string; nickname: string; role: ParticipantRole; displaySessionId?: string }>();
+  private readonly dj = new Map<string, { name: string; tracks: AddQueueItemPayload[]; cursor: number; failures: number }>();
+  private readonly removed = new Map<string, { item: Awaited<ReturnType<QueueService['removeTrack']>>; until: number }>();
+  private socketRoomMap = new Map<string, { roomCode: string; nickname: string; role: ParticipantRole; displaySessionId?: string; lastReaction?: number; requesterId?: string }>();
   private readonly votes = new Map<string, { trackId: string; voters: Set<string> }>();
   private readonly pendingJoins = new Set<string>();
   private readonly playback = new Map<string, PlaybackState>();
@@ -76,12 +79,14 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (!session) return;
 
     this.socketRoomMap.delete(client.id);
+    this.removed.delete(client.id);
     const { roomCode, nickname } = session;
     const previousOwner = this.getPlaybackDevice(roomCode)?.socketId;
     const members = this.roomMembers.get(roomCode);
     members?.delete(client.id);
     if (!members?.size) this.roomMembers.delete(roomCode);
     if (!members?.size) {
+      this.dj.delete(roomCode);
       this.playback.delete(roomCode);
       this.lastCheckpoint.delete(roomCode);
     }
@@ -236,8 +241,9 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
       roomId: room.id,
       roomCode: room.code,
       title: room.title,
+      autoDj: this.dj.get(roomCode)?.name,
       currentTrack,
-      queue: settings.fairQueue ? fairQueueOrder(pending, history, currentTrack?.addedBy) : pending,
+      queue: settings.fairQueue ? fairQueueOrder(pending, history, currentTrack ? requesterKey(currentTrack) : undefined) : pending,
       requests: queue.filter((item) => item.status === 'REQUESTED'),
       settings,
       skipVote: this.skipVote(roomCode, currentTrack?.id),
@@ -304,7 +310,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     try {
       const roomCode = payload.roomCode?.trim().toUpperCase();
       const room = await this.prisma.room.findUnique({ where: { code: roomCode } });
-      if (!room) {
+      if (!room || (room.status && room.status !== 'ACTIVE')) {
         client.emit('error:message', { code: 'ROOM_NOT_FOUND', message: `Room ${roomCode} not found` });
         return;
       }
@@ -339,7 +345,8 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       const role = isHost ? 'host' : isDisplay ? 'display' : 'guest';
       const requestedNickname = payload.nickname?.trim().slice(0, 20);
-      const guestNickname = requestedNickname === 'Host (TV)' ? 'Party Guest' : requestedNickname || 'Party Guest';
+      const guestNickname = requestedNickname && !['Host (TV)', 'TV Display', 'Auto DJ'].includes(requestedNickname)
+        ? requestedNickname : 'Party Guest';
       const nickname = isHost ? 'Host (TV)' : isDisplay ? 'TV Display' : guestNickname;
 
       await this.prisma.guestSession.create({ data: { roomId: room.id, socketId: client.id, nickname } });
@@ -352,9 +359,14 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const previousOwner = this.getPlaybackDevice(roomCode)?.socketId;
       const displaySessionId = isDisplay && typeof payload.displaySessionId === 'string' &&
         /^[a-zA-Z0-9_-]{8,80}$/.test(payload.displaySessionId) ? payload.displaySessionId : isDisplay ? client.id : undefined;
-      this.socketRoomMap.set(client.id, { roomCode, nickname, role, displaySessionId });
+      // Only the derived room-specific identifier is public. Never accept it as proof of ownership.
+      const key = typeof payload.guestKey === 'string' && /^[a-f0-9]{48}$/.test(payload.guestKey)
+        ? payload.guestKey : randomUUID();
+      const requesterId = role === 'guest'
+        ? createHmac('sha256', room.hostToken).update('guest:' + key).digest('hex') : undefined;
+      this.socketRoomMap.set(client.id, { roomCode, nickname, role, displaySessionId, requesterId });
       const members = this.roomMembers.get(roomCode) ?? new Map<string, RoomMember>();
-      members.set(client.id, { socketId: client.id, nickname, role, isHost, joinedAt: Date.now() });
+      members.set(client.id, { socketId: client.id, nickname, role, isHost, requesterId, joinedAt: Date.now() });
       this.roomMembers.set(roomCode, members);
       this.broadcastDeviceChange(roomCode, previousOwner);
       if (isDisplay) await this.renewDisplayLease(client, roomCode);
@@ -395,6 +407,105 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.server.to(`room:${roomCode}`).emit('player:skip_votes', this.skipVote(roomCode));
   }
 
+  private canManage(client: Socket, roomCode: string) {
+    const member = this.roomMembers.get(roomCode)?.get(client.id);
+    return Boolean(member?.isHost || member?.coHost);
+  }
+
+  @SubscribeMessage('room:cohost')
+  handleCoHost(@ConnectedSocket() client: Socket,
+    @MessageBody() data: { roomCode: string; socketId: string; enabled: boolean }) {
+    if (!data || !this.requireHostSession(client, data.roomCode) || typeof data.enabled !== 'boolean') return;
+    const members = this.roomMembers.get(data.roomCode);
+    const target = members?.get(data.socketId);
+    if (!members || target?.role !== 'guest') return;
+    target.coHost = data.enabled;
+    this.server.to('room:' + data.roomCode).emit('room:members', [...members.values()]);
+  }
+
+  @SubscribeMessage('room:reaction')
+  handleReaction(@ConnectedSocket() client: Socket,
+    @MessageBody() data: { roomCode: string; emoji: typeof reactions[number] }) {
+    const session = this.requireMember(client, data?.roomCode);
+    if (session?.role !== 'guest' || !reactions.includes(data.emoji)) return;
+    const now = Date.now();
+    if (now - (session.lastReaction ?? 0) < 1200) return;
+    session.lastReaction = now;
+    this.server.to('room:' + session.roomCode).emit('room:reaction', data.emoji);
+  }
+
+  @SubscribeMessage('room:show_qr')
+  handleQr(@ConnectedSocket() client: Socket, @MessageBody() data: { roomCode: string }) {
+    if (!data || !this.requireHostSession(client, data.roomCode)) return;
+    this.server.to('room:' + data.roomCode).emit('room:show_qr');
+  }
+
+  @SubscribeMessage('room:recap')
+  async handleRecap(@ConnectedSocket() client: Socket, @MessageBody() data: { roomCode: string }) {
+    if (!data || !this.requireHostSession(client, data.roomCode)) return;
+    try {
+      const room = await this.prisma.room.findUnique({ where: { code: data.roomCode } });
+      if (room) return await this.queueService.recap(room.id);
+    } catch (error) {
+      this.logger.warn('Recap unavailable: ' + String(error));
+    }
+    return { error: true };
+  }
+
+  @SubscribeMessage('room:auto_dj')
+  async handleDj(@ConnectedSocket() client: Socket,
+    @MessageBody() data: { roomCode: string; name: string; tracks: AddQueueItemPayload[] }) {
+    if (!data || !this.requireHostSession(client, data.roomCode)) return;
+    const { roomCode, tracks, name } = data;
+    if (typeof name !== 'string' || !Array.isArray(tracks) || tracks.length > 50 ||
+        !tracks.every(track => this.validTrack(track))) {
+      client.emit('error:message', { code: 'INVALID_PLAYLIST' });
+      return;
+    }
+    try {
+      const room = await this.prisma.room.findUnique({ where: { code: roomCode } });
+      if (!room || !this.roomMembers.get(roomCode)?.get(client.id)?.isHost) return;
+      if (tracks.length) {
+        this.dj.set(roomCode, { name: name.slice(0, 80) || 'Auto DJ', tracks, cursor: 0, failures: 0 });
+        const next = await this.fallback(roomCode, room.id);
+        if (next) this.announceTrack(roomCode, next);
+      } else this.dj.delete(roomCode);
+      await this.broadcastRoomState(roomCode);
+    } catch {
+      client.emit('error:message', { code: 'PLAYLIST_ERROR' });
+    }
+  }
+
+  private async fallback(roomCode: string, roomId: string) {
+    const dj = this.dj.get(roomCode);
+    if (!dj) return null;
+    const next = await this.queueService.startFallback(roomId, dj.tracks[dj.cursor]);
+    if (next) dj.cursor = (dj.cursor + 1) % dj.tracks.length;
+    return next;
+  }
+
+  @SubscribeMessage('queue:undo')
+  async handleUndo(@ConnectedSocket() client: Socket, @MessageBody() data: { roomCode: string; id: string }) {
+    const entry = this.removed.get(client.id);
+    const session = this.requireMember(client, data?.roomCode);
+    if (!session || !entry || entry.item.id !== data.id || entry.until < Date.now() ||
+        (!this.canManage(client, data.roomCode) && entry.item.requesterId !== session.requesterId)) {
+      client.emit('error:message', { code: 'UNDO_ERROR' });
+      return;
+    }
+    this.removed.delete(client.id);
+    try {
+      const item = await this.queueService.undoRemoval(entry.item);
+      if (item.status === 'PENDING') {
+        const next = await this.queueService.getNextTrack(item.roomId, null);
+        if (next) this.announceTrack(data.roomCode, next);
+      }
+      await this.broadcastRoomState(data.roomCode);
+    } catch {
+      client.emit('error:message', { code: 'UNDO_ERROR' });
+    }
+  }
+
   @SubscribeMessage('room:settings')
   async handleSettings(
     @ConnectedSocket() client: Socket,
@@ -426,11 +537,18 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @MessageBody() payload: { roomCode: string; queueItemId: string; approved: boolean },
   ) {
     const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
-    if (!this.requireHostSession(client, roomCode) || typeof payload.approved !== 'boolean') return;
+    if (!this.canManage(client, roomCode) || typeof payload.approved !== 'boolean') return;
     try {
       const room = await this.prisma.room.findUnique({ where: { code: roomCode } });
       if (!room) return;
-      await this.queueService.decideRequest(room.id, payload.queueItemId, payload.approved);
+      const request = await this.queueService.decideRequest(room.id, payload.queueItemId, payload.approved);
+      for (const member of this.roomMembers.get(roomCode)?.values() ?? []) {
+        if (request.requesterId && request.requesterId === member.requesterId) {
+          this.server.to(member.socketId).emit('queue:decision', {
+            title: request.title, approved: payload.approved, videoId: request.videoId,
+          });
+        }
+      }
       if (payload.approved && !await this.queueService.getCurrentTrack(room.id)) {
         const next = await this.queueService.getNextTrack(room.id, null);
         if (next) this.announceTrack(roomCode, next);
@@ -469,7 +587,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
       if (settings.skipMode === 'auto' && vote.voters.size >= settings.skipThreshold) {
         const next = await this.queueService.getNextTrack(room.id, current.id);
         if (next === undefined) return;
-        this.announceTrack(roomCode, next);
+        this.announceTrack(roomCode, next ?? await this.fallback(roomCode, room.id));
         await this.broadcastRoomState(roomCode);
       }
     } catch (error) {
@@ -548,6 +666,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
         durationSeconds: payload.durationSeconds,
         singer: typeof payload.singer === 'string' ? payload.singer.trim().slice(0, 60) || undefined : undefined,
         addedBy: session.nickname,
+        requesterId: session.requesterId,
         isHost,
       });
 
@@ -587,13 +706,12 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const room = await this.prisma.room.findUnique({ where: { code: roomCode } });
       if (!room) return;
 
-      const nextTrack = await this.queueService.removeTrack(room.id, payload.queueItemId, {
-        isHost: session.role === 'host',
-        nickname: session.nickname,
+      const item = await this.queueService.removeTrack(room.id, payload.queueItemId, {
+        isHost: this.canManage(client, roomCode),
+        requesterId: session.requesterId,
       });
-      this.announceTrack(roomCode, nextTrack);
-      client.emit('queue:removed');
-
+      this.removed.set(client.id, { item, until: Date.now() + 10000 });
+      client.emit('queue:removed', { id: item.id, title: item.title });
       await this.broadcastRoomState(roomCode);
     } catch (err: any) {
       this.logger.error(`Remove queue error: ${err.message}`);
@@ -611,7 +729,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const room = await this.prisma.room.findUnique({ where: { code: roomCode } });
       if (!room) return;
 
-      if (!payload.hostToken || room.hostToken !== payload.hostToken) {
+      if (!this.canManage(client, roomCode)) {
         client.emit('error:message', { code: 'UNAUTHORIZED', message: 'Only host can reorder queue' });
         return;
       }
@@ -723,7 +841,9 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
       if (payload.state === 'ended') {
         const next = await this.queueService.getNextTrack(room.id, payload.trackId);
         if (next === undefined) return;
-        this.announceTrack(roomCode, next);
+        const dj = this.dj.get(roomCode);
+        if (dj) dj.failures = 0;
+        this.announceTrack(roomCode, next ?? await this.fallback(roomCode, room.id));
         await this.broadcastRoomState(roomCode);
       } else if (payload.state === 'playing' || payload.state === 'paused') {
         if (!Number.isFinite(payload.currentTime) || payload.currentTime < 0) return;
@@ -758,6 +878,8 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const room = await this.prisma.room.findUnique({ where: { code: roomCode } });
       if (!room || !this.isPlaybackDevice(client, roomCode)) return;
 
+      const dj = this.dj.get(roomCode);
+      const current = dj ? await this.queueService.getCurrentTrack(room.id) : null;
       const nextTrack = await this.queueService.skipTrack(room.id, payload.trackId);
       if (nextTrack === undefined) return;
       this.server.to(`room:${roomCode}`).emit('error:message', {
@@ -765,7 +887,11 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
         message: `Video "${payload.trackTitle || 'Track'}" is restricted from embed playback. Auto-skipping to next song...`,
       });
 
-      this.announceTrack(roomCode, nextTrack);
+      // Try the next fallback, but stop after one failed pass through the playlist.
+      if (dj && current?.addedBy === 'Auto DJ' && ++dj.failures >= dj.tracks.length && this.dj.get(roomCode) === dj) {
+        this.dj.delete(roomCode);
+      }
+      this.announceTrack(roomCode, nextTrack ?? await this.fallback(roomCode, room.id));
       await this.broadcastRoomState(roomCode);
     } catch (err: any) {
       this.logger.error(`Playback error handler failed: ${err.message}`);
@@ -789,7 +915,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       const nextTrack = await this.queueService.skipTrack(room.id, payload.trackId);
       if (nextTrack === undefined) return;
-      this.announceTrack(roomCode, nextTrack);
+      this.announceTrack(roomCode, nextTrack ?? await this.fallback(roomCode, room.id));
       await this.broadcastRoomState(roomCode);
     } catch (err: any) {
       this.logger.error(`Skip track error: ${err.message}`);
