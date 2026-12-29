@@ -79,6 +79,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   const paused = useRef(false);
   const lastPosition = useRef(0);
   const retryPosition = useRef<number | undefined>(undefined);
+  const nudgedRecovery = useRef(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [resumeAt, setResumeAt] = useState<number | null>(null);
   const [isApiReady, setIsApiReady] = useState(false);
@@ -190,14 +191,14 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     setCountdown(null);
     lastPosition.current = 0;
     retryPosition.current = undefined;
+    nudgedRecovery.current = false;
     setPlaybackFailed(false);
   }, [trackId]);
 
-  const retryVideo = useCallback(() => {
+  const retryVideo = useCallback((startSeconds = lastPosition.current) => {
     const track = playback.current.currentTrack;
     const player = playerRef.current;
     if (!track || track.id !== loadedTrackId.current || !player) return;
-    const startSeconds = lastPosition.current;
     paused.current = false;
     setCountdown(null);
     retryPosition.current = startSeconds;
@@ -225,9 +226,20 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     setIsPlaying(false);
     setIsBuffering(false);
     const time = lastPosition.current;
-    if (!paused.current && (retryPosition.current === undefined || time >= retryPosition.current + 10)) {
-      retryVideo();
-      return;
+    if (!paused.current) {
+      if (retryPosition.current === undefined || time >= retryPosition.current + 10) {
+        nudgedRecovery.current = false;
+        retryVideo();
+        return;
+      }
+      // If reloading the same point failed, try just past the stuck point once.
+      const nextSecond = Math.ceil(time + 0.25);
+      const end = playerRef.current?.getDuration?.() || playback.current.currentTrack?.durationSeconds;
+      if (!nudgedRecovery.current && time > 0 && end && nextSecond < end - 1) {
+        nudgedRecovery.current = true;
+        retryVideo(nextSecond);
+        return;
+      }
     }
     setPlaybackFailed(true);
     setCountdown(paused.current ? null : 15);
@@ -246,6 +258,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
       const now = performance.now();
       if (Number.isFinite(position) && Math.abs(position - previous) >= 0.1) {
         previous = position;
+        lastPosition.current = position;
         lastProgress = now;
       } else if (now - lastProgress >= STALL_TIMEOUT_MS) {
         lastProgress = now;
@@ -266,7 +279,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
         if (!Number.isFinite(position) || position < 0) return;
         const cur = Math.floor(position);
         const dur = Math.floor(playerRef.current.getDuration() || trackDuration);
-        lastPosition.current = cur;
+        lastPosition.current = position;
         setCurrentTime(cur);
         savePosition(loadedTrackId.current, cur);
         setDuration(dur);
@@ -378,7 +391,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
               paused.current = true;
               setIsPlaying(false);
               const time = event.target.getCurrentTime();
-              lastPosition.current = time;
+              if (Number.isFinite(time) && time > 0) lastPosition.current = time;
               setCurrentTime(time);
               savePosition(loadedTrackId.current, time);
               latest.onPlaybackState?.('paused', time);
@@ -524,7 +537,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
           <div className="absolute inset-0 z-20 flex flex-col items-center gap-2 overflow-y-auto bg-black/90 px-3 py-4 text-center text-white">
             <p role="status" className="mt-auto">{t('interrupted')}</p>
             {hasNext && countdown !== null && <p className="text-sm">{t('skipAfterError', { seconds: countdown })}</p>}
-            <button type="button" className="primary" onClick={retryVideo}>{t('resumePlayback', { time: formatDuration(lastPosition.current) })}</button>
+            <button type="button" className="primary" onClick={() => retryVideo()}>{t('resumePlayback', { time: formatDuration(lastPosition.current) })}</button>
             <div className="mb-auto flex flex-wrap items-center justify-center gap-2">
               {hasNext && countdown !== null && <button type="button" className="secondary" onClick={() => setCountdown(null)}>{t('keepTrack')}</button>}
               {onSkip && <button type="button" className="secondary" onClick={onSkip}>{t('skipPlayback')}</button>}
