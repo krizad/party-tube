@@ -79,10 +79,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   const paused = useRef(false);
   const lastPosition = useRef(0);
   const lastDuration = useRef(0);
-  const freshResume = useRef<{ trackId: string; startSeconds: number } | null>(null);
-  const [playerRevision, setPlayerRevision] = useState(0);
   const retryPosition = useRef<number | undefined>(undefined);
-  const nudgedRecovery = useRef(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [resumeAt, setResumeAt] = useState<number | null>(null);
   const [isApiReady, setIsApiReady] = useState(false);
@@ -195,28 +192,20 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     lastPosition.current = 0;
     lastDuration.current = 0;
     retryPosition.current = undefined;
-    nudgedRecovery.current = false;
     setPlaybackFailed(false);
   }, [trackId]);
 
-  const retryVideo = useCallback((startSeconds = lastPosition.current, recreate = false) => {
+  const retryVideo = useCallback(() => {
     const track = playback.current.currentTrack;
     const player = playerRef.current;
     if (!track || track.id !== loadedTrackId.current || !player) return;
     paused.current = false;
     setCountdown(null);
+    const startSeconds = lastPosition.current;
     retryPosition.current = startSeconds;
     setIsPlaying(false);
     setPlaybackFailed(false);
     setIsBuffering(true);
-    if (recreate) {
-      freshResume.current = { trackId: track.id, startSeconds };
-      playerRef.current = null;
-      setIsPlayerReady(false);
-      player.destroy();
-      setPlayerRevision(revision => revision + 1);
-      return;
-    }
     player.loadVideoById({ videoId: track.videoId, startSeconds });
   }, []);
 
@@ -239,20 +228,9 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     setIsPlaying(false);
     setIsBuffering(false);
     const time = lastPosition.current;
-    if (!paused.current) {
-      if (retryPosition.current === undefined || time >= retryPosition.current + 10) {
-        nudgedRecovery.current = false;
-        retryVideo();
-        return;
-      }
-      // If reloading the same point failed, try just past the stuck point once.
-      const nextSecond = Math.ceil(time + 0.25);
-      const end = lastDuration.current || playback.current.currentTrack?.durationSeconds;
-      if (!nudgedRecovery.current && time > 0 && end && nextSecond < end - 1) {
-        nudgedRecovery.current = true;
-        retryVideo(nextSecond, true);
-        return;
-      }
+    if (!paused.current && (retryPosition.current === undefined || time >= retryPosition.current + 10)) {
+      retryVideo();
+      return;
     }
     setPlaybackFailed(true);
     setCountdown(paused.current ? null : 15);
@@ -325,17 +303,12 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
 
     if (!playerRef.current) {
       if (!playerMount.current) return;
-      const mount = document.createElement('div');
-      playerMount.current.replaceChildren(mount);
-      const resume = freshResume.current?.trackId === trackId ? freshResume.current : null;
-      freshResume.current = null;
-      playerRef.current = new window.YT.Player(mount, {
+      playerRef.current = new window.YT.Player(playerMount.current, {
         height: '100%',
         width: '100%',
         videoId,
         playerVars: {
           autoplay: 0,
-          ...(resume ? { start: resume.startSeconds } : {}),
           controls: 1,
           fs: 1,
           playsinline: 1,
@@ -354,10 +327,6 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             const latest = playback.current;
             setIsPlayerReady(true);
             if (!latest.currentTrack || latest.currentTrack.id !== loadedTrackId.current) return;
-            if (resume) {
-              event.target.playVideo();
-              return;
-            }
             const checkpoint = initialCheckpoint.current;
             if (checkpoint?.trackId === latest.currentTrack.id) {
               const position = { videoId: latest.currentTrack.videoId, startSeconds: checkpoint.currentTime };
@@ -452,7 +421,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
         console.error('Error loading video by ID:', err);
       }
     }
-  }, [trackId, videoId, isApiReady, isPlayerReady, playerRevision, checkpointKey, savePosition, displayMode, recoverPlayback]);
+  }, [trackId, videoId, isApiReady, isPlayerReady, checkpointKey, savePosition, displayMode, recoverPlayback]);
 
   useEffect(() => {
     if (isPlayerReady && seekRequest && loadedTrackId.current !== null) {
@@ -566,7 +535,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             <div className="mb-auto flex flex-wrap items-center justify-center gap-2">
               {hasNext && countdown !== null && <button type="button" className="secondary" onClick={() => setCountdown(null)}>{t('keepTrack')}</button>}
               {onSkip && <button type="button" className="secondary" onClick={onSkip}>{t('skipPlayback')}</button>}
-              <a className="secondary" href={`https://www.youtube.com/watch?v=${encodeURIComponent(currentTrack.videoId)}&t=${Math.floor(lastPosition.current)}s`}
+              <a className="secondary" href={`https://www.youtube.com/watch?v=${encodeURIComponent(currentTrack.videoId)}&t=${Math.ceil(lastPosition.current)}s`}
                 target="_blank" rel="noopener noreferrer" onClick={() => setCountdown(null)}>{t('openYoutube')}</a>
             </div>
           </div>
