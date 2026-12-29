@@ -35,3 +35,9 @@ pnpm-debug.log*
 *.db
 *.db-journal
 *.sqlite
+
+# Local agent artifacts
+.mimosa/
+.v2c/
+.video_agent/
+.zcode/
