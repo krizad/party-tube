@@ -17,6 +17,8 @@ declare global {
   }
 }
 
+const STALL_TIMEOUT_MS = 20_000;
+
 export interface HostPlayerHandle {
   toggleFullscreen: () => void;
 }
@@ -70,6 +72,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     return () => clearTimeout(timer);
   }, [reaction]);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [playbackFailed, setPlaybackFailed] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
@@ -183,6 +186,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
 
   useEffect(() => {
     paused.current = false;
+    setIsBuffering(false);
     setCountdown(null);
     lastPosition.current = 0;
     retryPosition.current = undefined;
@@ -198,6 +202,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     setCountdown(null);
     retryPosition.current = startSeconds;
     setPlaybackFailed(false);
+    setIsBuffering(true);
     player.loadVideoById({ videoId: track.videoId, startSeconds });
   }, []);
 
@@ -216,13 +221,50 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     return () => clearTimeout(timer);
   }, [countdown, hasNext, playbackFailed, trackId]);
 
+  const recoverPlayback = useCallback(() => {
+    setIsPlaying(false);
+    setIsBuffering(false);
+    const time = lastPosition.current;
+    if (!paused.current && (retryPosition.current === undefined || time >= retryPosition.current + 10)) {
+      retryVideo();
+      return;
+    }
+    setPlaybackFailed(true);
+    setCountdown(paused.current ? null : 15);
+    playback.current.onPlaybackState?.('paused', time);
+  }, [retryVideo]);
+
+  // YouTube sometimes stops advancing without immediately firing onError.
+  useEffect(() => {
+    if (!trackId || (!isPlaying && !isBuffering) || playbackFailed) return;
+    let previous = lastPosition.current;
+    let lastProgress = performance.now();
+    const interval = setInterval(() => {
+      const player = playerRef.current;
+      if (loadedTrackId.current !== trackId || paused.current || !player) return;
+      const position = player.getCurrentTime?.();
+      const now = performance.now();
+      if (Number.isFinite(position) && Math.abs(position - previous) >= 0.1) {
+        previous = position;
+        lastProgress = now;
+      } else if (now - lastProgress >= STALL_TIMEOUT_MS) {
+        lastProgress = now;
+        recoverPlayback();
+      }
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [trackId, isPlaying, isBuffering, playbackFailed, recoverPlayback]);
+
   // Periodic time polling while playing
   useEffect(() => {
     if (!isPlaying) return;
 
     const interval = setInterval(() => {
       if (playerRef.current && playerRef.current.getCurrentTime) {
-        const cur = Math.floor(playerRef.current.getCurrentTime() || 0);
+        if (trackId !== loadedTrackId.current) return;
+        const position = playerRef.current.getCurrentTime();
+        if (!Number.isFinite(position) || position < 0) return;
+        const cur = Math.floor(position);
         const dur = Math.floor(playerRef.current.getDuration() || trackDuration);
         lastPosition.current = cur;
         setCurrentTime(cur);
@@ -235,7 +277,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [isPlaying, trackDuration, onTimeUpdate, savePosition]);
+  }, [isPlaying, trackId, trackDuration, onTimeUpdate, savePosition]);
 
   // YouTube Player Initialization
   useEffect(() => {
@@ -311,11 +353,15 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             }
             event.target.playVideo();
           },
-          onAutoplayBlocked: () => setAutoplayBlocked(true),
+          onAutoplayBlocked: () => {
+            setIsBuffering(false);
+            setAutoplayBlocked(true);
+          },
           onStateChange: (event: any) => {
             if (playerRef.current !== event.target) return;
             const latest = playback.current;
             if (!latest.currentTrack || latest.currentTrack.id !== loadedTrackId.current) return;
+            setIsBuffering(event.data === 3);
             if (event.data === 0) {
               setIsPlaying(false);
               savePosition(loadedTrackId.current, 0);
@@ -342,18 +388,8 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             if (event.target !== playerRef.current) return;
             const latest = playback.current;
             if (!latest.currentTrack || latest.currentTrack.id !== loadedTrackId.current) return;
-            // A media error can interrupt an otherwise playable song. Retry once
-            // at the last confirmed position and only re-arm after real progress.
             if (event.data === 5) {
-              setIsPlaying(false);
-              const time = lastPosition.current;
-              if (!paused.current && (retryPosition.current === undefined || time >= retryPosition.current + 10)) {
-                retryVideo();
-              } else {
-                setPlaybackFailed(true);
-                setCountdown(paused.current ? null : 15);
-                latest.onPlaybackState?.('paused', time);
-              }
+              recoverPlayback();
               return;
             }
             if (latest.onError) {
@@ -378,7 +414,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
         console.error('Error loading video by ID:', err);
       }
     }
-  }, [trackId, videoId, isApiReady, isPlayerReady, checkpointKey, savePosition, displayMode, retryVideo]);
+  }, [trackId, videoId, isApiReady, isPlayerReady, checkpointKey, savePosition, displayMode, recoverPlayback]);
 
   useEffect(() => {
     if (isPlayerReady && seekRequest && loadedTrackId.current !== null) {
@@ -409,6 +445,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
       else playerRef.current.playVideo();
     } else {
       paused.current = true;
+      setIsBuffering(false);
       setCountdown(null);
       playerRef.current.pauseVideo();
     }
