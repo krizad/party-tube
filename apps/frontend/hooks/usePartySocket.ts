@@ -289,6 +289,10 @@ export function usePartySocket({
       });
     });
 
+    socket.on('queue:cleared', ({ count }: { count: number }) => {
+      if (count > 0) toast.info(tRef.current('queueClearedToast', { count }));
+    });
+
     socket.on('player:seek_command', (data: { time: number; trackId?: string; by?: string }) => {
       if (data.trackId && data.trackId !== trackIdRef.current) return;
       if (onSeekCommandRef.current) {
@@ -466,6 +470,8 @@ export function usePartySocket({
     testApplauseOnTv: () => sendRoomAction('player:test_applause', {}),
     setCoHost: (socketId: string, enabled: boolean) => sendRoomAction('room:cohost', { socketId, enabled }),
     transferHost: (socketId: string) => sendRoomAction('room:transfer_host', { socketId }),
+    shuffleQueue: () => sendRoomAction('queue:shuffle', {}),
+    clearQueue: () => sendRoomAction('queue:clear', {}),
     setAutoDj: (name: string, tracks: Omit<AddQueueItemPayload, 'roomCode'>[]) =>
       sendRoomAction('room:auto_dj', { name, tracks }),
     joinError,

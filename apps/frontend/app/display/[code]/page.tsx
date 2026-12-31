@@ -177,7 +177,7 @@ export default function DisplayPage() {
           hideVideo={settings.hideVideo} skipIntro={settings.skipIntro} endApplause={settings.endApplause} testApplauseId={testApplauseId}
           mirrorMode={isMirrorDisplay} syncTime={isMirrorDisplay ? currentTime : undefined} syncPlaying={isMirrorDisplay ? isPlaying : undefined}
           title={roomState?.title} reaction={reaction} showQr={showTvQr}
-          hasNext={queue.length > 0 || Boolean(roomState?.autoDj)} nextSinger={queue[0]?.singer || queue[0]?.addedBy}
+          hasNext={queue.length > 0 || Boolean(roomState?.autoDj)} nextTrack={queue[0] ?? null} nextSinger={queue[0]?.singer || queue[0]?.addedBy}
           initialPlayback={checkpoint ?? (isMirrorDisplay && currentTrack ? { trackId: currentTrack.id, currentTime, isPlaying } : undefined)}
           playbackCommand={playbackCommand}
           seekRequest={seekRequest}

@@ -14,6 +14,8 @@ describe('PartyGateway room and playback state', () => {
   let createSession: jest.Mock;
   let emitToRoom: jest.Mock;
   let reorderQueue: jest.Mock;
+  let shuffleQueue: jest.Mock;
+  let clearQueue: jest.Mock;
   let restorePlaylist: jest.Mock;
   let getQueue: jest.Mock;
   let getCurrentTrack: jest.Mock;
@@ -30,6 +32,8 @@ describe('PartyGateway room and playback state', () => {
     writeCheckpoint = jest.fn().mockResolvedValue({ count: 1 });
     emitToRoom = jest.fn();
     reorderQueue = jest.fn();
+    shuffleQueue = jest.fn().mockResolvedValue([]);
+    clearQueue = jest.fn().mockResolvedValue(3);
     restorePlaylist = jest.fn().mockResolvedValue(2);
     getQueue = jest.fn().mockResolvedValue([]);
     getCurrentTrack = jest.fn().mockResolvedValue(null);
@@ -49,6 +53,8 @@ describe('PartyGateway room and playback state', () => {
           useValue: {
             decideRequest: jest.fn().mockRejectedValue(new NotFoundException()),
             reorderQueue,
+            shuffleQueue,
+            clearQueue,
             restorePlaylist,
             getCurrentTrack,
             getQueue,
@@ -654,6 +660,48 @@ describe('PartyGateway room and playback state', () => {
       currentTrack: null,
       isPlaying: false,
     }));
+  });
+
+  it('handles queue:shuffle and queue:clear with role and fairQueue guards', async () => {
+    const guest = {
+      id: 'guest-sc', connected: true, join: jest.fn(), emit: jest.fn(),
+      to: jest.fn().mockReturnValue({ emit: emitToRoom }),
+    } as unknown as Socket;
+
+    await gateway.handleJoinRoom(socket, {
+      roomCode: room.code, nickname: 'Host', role: 'host', hostToken: room.hostToken,
+    });
+    await gateway.handleJoinRoom(guest, { roomCode: room.code, nickname: 'Mint', role: 'guest' });
+
+    // Regular guest rejected
+    await gateway.handleShuffleQueue(guest, { roomCode: room.code });
+    await gateway.handleClearQueue(guest, { roomCode: room.code });
+    expect(shuffleQueue).not.toHaveBeenCalled();
+    expect(clearQueue).not.toHaveBeenCalled();
+
+    // Host shuffle skipped when fairQueue is enabled
+    findRoom.mockResolvedValueOnce({ ...room, fairQueue: true });
+    await gateway.handleShuffleQueue(socket, { roomCode: room.code });
+    expect(shuffleQueue).not.toHaveBeenCalled();
+
+    // Host shuffle succeeds when fairQueue is disabled
+    findRoom.mockResolvedValue({ ...room, fairQueue: false });
+    await gateway.handleShuffleQueue(socket, { roomCode: room.code });
+    expect(shuffleQueue).toHaveBeenCalledWith(room.id);
+
+    // Host clear succeeds and emits queue:cleared
+    await gateway.handleClearQueue(socket, { roomCode: room.code });
+    expect(clearQueue).toHaveBeenCalledWith(room.id);
+    expect(socket.emit).toHaveBeenCalledWith('queue:cleared', { count: 3 });
+
+    // Co-host is also allowed
+    gateway.handleCoHost(socket, { roomCode: room.code, socketId: guest.id, enabled: true });
+    shuffleQueue.mockClear();
+    clearQueue.mockClear();
+    await gateway.handleShuffleQueue(guest, { roomCode: room.code });
+    await gateway.handleClearQueue(guest, { roomCode: room.code });
+    expect(shuffleQueue).toHaveBeenCalledWith(room.id);
+    expect(clearQueue).toHaveBeenCalledWith(room.id);
   });
 
 });

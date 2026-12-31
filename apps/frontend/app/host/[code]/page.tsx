@@ -96,6 +96,8 @@ export default function HostPage() {
     addToQueue,
     removeFromQueue,
     reorderQueue,
+    shuffleQueue,
+    clearQueue,
     sendTimeUpdate,
     notifyPlayerEnded,
     notifyPlaybackError,
@@ -197,6 +199,7 @@ export default function HostPage() {
               skipIntro={settings.skipIntro}
               endApplause={settings.endApplause}
               hasNext={queue.length > 0 || Boolean(roomState?.autoDj)}
+              nextTrack={queue[0] ?? null}
               nextSinger={queue[0]?.singer || queue[0]?.addedBy}
               onEnded={notifyPlayerEnded}
               onSkip={skipTrack}
@@ -280,6 +283,8 @@ export default function HostPage() {
             onSearch={isConnected ? () => setShowSearchModal(true) : undefined}
             blocked={!isConnected}
             onReorder={!isConnected || settings.fairQueue ? undefined : reorderQueue}
+            onShuffle={!isConnected || settings.fairQueue ? undefined : shuffleQueue}
+            onClear={isConnected ? clearQueue : undefined}
             onRequeue={(item) => {
               addToQueue({
                 videoId: item.videoId,
@@ -444,8 +449,8 @@ export default function HostPage() {
 
           <div hidden={searchModalTab !== 'songs'}>
             <SearchBar karaoke={settings.karaoke} focusOnOpen
-              unavailableVideos={new Set(queue.map(track => track.videoId))}
-              requested={new Set(requests.map(track => track.videoId))} playing={currentTrack?.videoId} blocked={!isConnected}
+              unavailableVideos={settings.unlimitedQueue ? undefined : new Set(queue.map(track => track.videoId))}
+              requested={settings.unlimitedQueue ? undefined : new Set(requests.map(track => track.videoId))} playing={currentTrack?.videoId} blocked={!isConnected}
               onAddSong={(song) => addToQueue({ ...song, addedBy: hostNickname })}
               onQueuePlaylist={(tracks) => {
                 restorePlaylist(tracks);
@@ -457,8 +462,8 @@ export default function HostPage() {
             <YouTubePlaylistSearch
               isHost
               karaoke={settings.karaoke}
-              unavailableVideos={new Set(queue.map(track => track.videoId))}
-              requested={new Set(requests.map(track => track.videoId))}
+              unavailableVideos={settings.unlimitedQueue ? undefined : new Set(queue.map(track => track.videoId))}
+              requested={settings.unlimitedQueue ? undefined : new Set(requests.map(track => track.videoId))}
               playing={currentTrack?.videoId}
               blocked={!isConnected}
               onAddSong={(song) => addToQueue({ ...song, addedBy: hostNickname })}

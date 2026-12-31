@@ -963,6 +963,49 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
   }
 
+  @SubscribeMessage('queue:shuffle')
+  async handleShuffleQueue(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: { roomCode: string },
+  ) {
+    try {
+      const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
+      if (!roomCode || !this.canManage(client, roomCode)) {
+        client.emit('error:message', { code: 'UNAUTHORIZED', message: 'Only host can shuffle queue' });
+        return;
+      }
+      const room = await this.prisma.room.findUnique({ where: { code: roomCode } });
+      if (!room || room.fairQueue) return;
+      await this.queueService.shuffleQueue(room.id);
+      await this.broadcastRoomState(roomCode);
+    } catch (err: any) {
+      this.logger.error(`Shuffle queue error: ${err.message}`);
+      client.emit('error:message', { code: 'QUEUE_SHUFFLE_ERROR', message: err instanceof HttpException ? err.message : 'Could not shuffle queue' });
+    }
+  }
+
+  @SubscribeMessage('queue:clear')
+  async handleClearQueue(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: { roomCode: string },
+  ) {
+    try {
+      const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
+      if (!roomCode || !this.canManage(client, roomCode)) {
+        client.emit('error:message', { code: 'UNAUTHORIZED', message: 'Only host can clear queue' });
+        return;
+      }
+      const room = await this.prisma.room.findUnique({ where: { code: roomCode } });
+      if (!room) return;
+      const count = await this.queueService.clearQueue(room.id);
+      client.emit('queue:cleared', { count });
+      await this.broadcastRoomState(roomCode);
+    } catch (err: any) {
+      this.logger.error(`Clear queue error: ${err.message}`);
+      client.emit('error:message', { code: 'QUEUE_CLEAR_ERROR', message: err instanceof HttpException ? err.message : 'Could not clear queue' });
+    }
+  }
+
   @SubscribeMessage('player:display_heartbeat')
   async handleDisplayHeartbeat(
     @ConnectedSocket() client: Socket,

@@ -24,6 +24,7 @@ import {
   ArrowDown,
   GripVertical,
   MoreHorizontal,
+  Shuffle,
   Trash2,
   RotateCcw,
   ListMusic,
@@ -49,6 +50,8 @@ interface Props {
   blocked?: boolean;
   onRemove?: (id: string) => void;
   onReorder?: (from: number, to: number) => void;
+  onShuffle?: () => void;
+  onClear?: () => void;
   onRequeue?: (song: QueueItem) => void;
   onSearch?: () => void;
 }
@@ -159,11 +162,14 @@ export function LiveQueue({
   blocked,
   onRemove,
   onReorder,
+  onShuffle,
+  onClear,
   onRequeue,
   onSearch,
 }: Props) {
   const { t } = useTranslation();
   const [past, setPast] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [selected, select] = useState('');
   const index = queue.findIndex((item) => item.id === selected);
   const song = queue[index];
@@ -200,6 +206,61 @@ export function LiveQueue({
           </button>
         )}
       </div>
+
+      {!past && !mine && isHost && queue.length > 0 && (onShuffle || onClear) && (
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+          {confirmClear && onClear ? (
+            <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-party-line bg-party-canvas px-3 py-2 text-xs">
+              <span className="text-party-bright">{t('clearQueueConfirm', { count: queue.length })}</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={blocked}
+                  onClick={() => {
+                    onClear();
+                    setConfirmClear(false);
+                  }}
+                  className="primary !min-h-8 !px-2.5 !py-1 text-xs"
+                >
+                  {t('clearQueue')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(false)}
+                  className="secondary !min-h-8 !px-2.5 !py-1 text-xs"
+                >
+                  {t('cancelTransfer')}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              {onShuffle && queue.length > 1 && (
+                <button
+                  type="button"
+                  disabled={blocked}
+                  onClick={onShuffle}
+                  className="secondary !min-h-9 !px-3 text-xs"
+                >
+                  <Shuffle size={14} aria-hidden="true" />
+                  {t('shuffleQueue')}
+                </button>
+              )}
+              {onClear && (
+                <button
+                  type="button"
+                  disabled={blocked}
+                  onClick={() => setConfirmClear(true)}
+                  className="secondary !min-h-9 !px-3 text-xs"
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                  {t('clearQueue')}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {!past && !mine && isHost && fairQueue && onDisableFairQueue && queue.length > 1 && (
         <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-party-line bg-party-canvas px-3 py-2 text-xs text-party-soft">

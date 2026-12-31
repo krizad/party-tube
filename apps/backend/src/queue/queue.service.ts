@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { guestLimit } from '@partytube/shared-types';
 import { Prisma } from '@partytube/database';
@@ -118,17 +119,19 @@ export class QueueService {
         throw new NotFoundException('Room not found');
       }
 
-      // 1. Duplicate check (Q3 & Q6): Check if video is already PENDING
-      const existingPending = await tx.queueItem.findFirst({
-        where: {
-          roomId,
-          videoId: input.videoId,
-          status: { in: OPEN_STATUSES },
-        },
-      });
+      // 1. Duplicate check (Q3 & Q6): Check if video is already PENDING (bypassed in unlimitedQueue mode)
+      if (!room.unlimitedQueue) {
+        const existingPending = await tx.queueItem.findFirst({
+          where: {
+            roomId,
+            videoId: input.videoId,
+            status: { in: OPEN_STATUSES },
+          },
+        });
 
-      if (existingPending) {
-        throw new BadRequestException(`"${input.title}" is already in the queue!`);
+        if (existingPending) {
+          throw new BadRequestException(`"${input.title}" is already in the queue!`);
+        }
       }
 
       // 2. Fairness Quota check (Q1 & Q5): Max 5 pending songs per guest (Host exempt)
@@ -267,8 +270,9 @@ export class QueueService {
     return this.writeQueue(async (tx) => {
       const room = await tx.room.findUnique({ where: { id: item.roomId }, select: { unlimitedQueue: true } });
       const where = { roomId: item.roomId, status: { in: OPEN_STATUSES } };
-      if (await tx.queueItem.count({ where: { ...where, videoId: item.videoId } }) ||
-          (!room?.unlimitedQueue && item.requesterId && await tx.queueItem.count({ where: { ...where, requesterId: item.requesterId } }) >= guestLimit)) {
+      if (!room?.unlimitedQueue && (
+          await tx.queueItem.count({ where: { ...where, videoId: item.videoId } }) ||
+          (item.requesterId && await tx.queueItem.count({ where: { ...where, requesterId: item.requesterId } }) >= guestLimit))) {
         throw new BadRequestException('Cannot restore this track');
       }
       return tx.queueItem.create({ data: item });
@@ -312,6 +316,39 @@ export class QueueService {
         await tx.queueItem.update({ where: { id: item.id }, data: { orderIndex: index } });
       }
       return pendingItems;
+    });
+  }
+
+  async shuffleQueue(roomId: string) {
+    return this.writeQueue(async (tx) => {
+      const pendingItems = await tx.queueItem.findMany({
+        where: { roomId, status: 'PENDING' },
+        orderBy: [{ orderIndex: 'asc' }, { id: 'asc' }],
+      });
+      if (pendingItems.length < 2) return pendingItems;
+
+      const originalIds = pendingItems.map((item) => item.id);
+      for (let i = pendingItems.length - 1; i > 0; i--) {
+        const j = randomInt(0, i + 1);
+        [pendingItems[i], pendingItems[j]] = [pendingItems[j], pendingItems[i]];
+      }
+      if (pendingItems.every((item, idx) => item.id === originalIds[idx])) {
+        [pendingItems[0], pendingItems[1]] = [pendingItems[1], pendingItems[0]];
+      }
+      for (const [index, item] of pendingItems.entries()) {
+        if (item.orderIndex === index) continue;
+        await tx.queueItem.update({ where: { id: item.id }, data: { orderIndex: index } });
+      }
+      return pendingItems;
+    });
+  }
+
+  async clearQueue(roomId: string) {
+    return this.writeQueue(async (tx) => {
+      const res = await tx.queueItem.deleteMany({
+        where: { roomId, status: 'PENDING' },
+      });
+      return res.count;
     });
   }
 

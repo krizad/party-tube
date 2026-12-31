@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   ArrowRight,
   Check,
+  Infinity as InfinityIcon,
   Link2,
   ListVideo,
   Maximize,
@@ -30,6 +31,7 @@ const SCENARIO_TABS = [
   { id: 'karaoke', icon: Mic2, labelKey: 'guideTabKaraoke' },
   { id: 'tv', icon: Tv, labelKey: 'guideTabTv' },
   { id: 'event', icon: Radio, labelKey: 'guideTabEvent' },
+  { id: 'free', icon: InfinityIcon, labelKey: 'guideTabFree' },
 ] as const;
 
 type ScenarioId = (typeof SCENARIO_TABS)[number]['id'];
@@ -441,6 +443,75 @@ export function UsageGuide({ onStartPreset }: UsageGuideProps) {
                       Auto DJ · {t('guideMockAutoDj')}
                     </span>
                     <span className="shrink-0 text-[11px] text-party-soft">ON</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Scenario 4: Free Queue (Unlimited) */}
+          <div
+            ref={(el) => { panelRefs.current.free = el; }}
+            role="tabpanel"
+            aria-labelledby={`${baseId}-tab-free`}
+            hidden={activeTab !== 'free' ? ('until-found' as unknown as boolean) : undefined}
+          >
+            <div className="grid grid-cols-1 gap-6 rounded-2xl border border-party-line bg-party-card p-5 lg:grid-cols-12 lg:items-center lg:p-6">
+              <div className="space-y-4 lg:col-span-6">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-party-selected px-2.5 py-1 text-xs font-medium text-party-accent">
+                    <InfinityIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                    {t('free')}
+                  </span>
+                  <h4 className="mt-2 text-lg font-bold text-party-ink">{t('guideFreeHeading')}</h4>
+                  <p className="mt-1 text-sm leading-relaxed text-party-soft">{t('guideFreeLead')}</p>
+                </div>
+                <ol className="space-y-2.5 text-sm text-party-ink">
+                  <li className="flex gap-2.5">
+                    <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-party-control font-mono text-xs text-party-accent">1</span>
+                    <span>{t('guideFreeStep1')}</span>
+                  </li>
+                  <li className="flex gap-2.5">
+                    <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-party-control font-mono text-xs text-party-accent">2</span>
+                    <span>{t('guideFreeStep2')}</span>
+                  </li>
+                  <li className="flex gap-2.5">
+                    <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-party-control font-mono text-xs text-party-accent">3</span>
+                    <span>{t('guideFreeStep3')}</span>
+                  </li>
+                </ol>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => onStartPreset('free')}
+                >
+                  {t('guideFreeCta')} <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              {/* Visual example: Unrestricted FIFO queue */}
+              <div className="lg:col-span-6" aria-hidden="true">
+                <div className="space-y-3 rounded-xl border border-party-line bg-party-canvas p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-party-ink">{t('free')}</span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-party-selected px-2 py-0.5 text-[11px] font-medium text-party-accent">
+                      <InfinityIcon className="h-3 w-3" />
+                      {t('guideMockFreeBadge')}
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    {[
+                      { num: '1', label: t('guideMockFree1') },
+                      { num: '2', label: t('guideMockFree2') },
+                      { num: '3', label: t('guideMockFree3') },
+                    ].map(({ num, label }) => (
+                      <div key={num} className="flex items-center gap-3 rounded-lg border border-party-line bg-party-card px-3 py-2.5">
+                        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-party-control font-mono text-xs font-semibold text-party-accent">
+                          {num}
+                        </span>
+                        <span className="truncate text-xs font-medium text-party-ink">{label}</span>
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>

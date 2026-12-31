@@ -167,7 +167,7 @@ function GuestRoom({ code }: { code: string }) {
       <div hidden={tab !== 'searchTab'}>
         {!unlimited && count >= guestLimit && <p className="text-sm mb-2 text-party-bright">{t('limit')}</p>}
         <SearchBar firstSong={!currentTrack && !queue.length && !count} karaoke={settings.karaoke} defaultSinger={nickname} needsApproval={settings.guestApproval && !me?.coHost}
-          unavailableVideos={new Set(queue.map(item => item.videoId))} requested={new Set(requests.map(item => item.videoId))}
+          unavailableVideos={unlimited ? undefined : new Set(queue.map(item => item.videoId))} requested={unlimited ? undefined : new Set(requests.map(item => item.videoId))}
           playing={currentTrack?.videoId} blocked={blocked} playlistBlocked={!isConnected}
           onAddSong={item => socket.addToQueue({ ...item, addedBy: nickname })}
           onQueuePlaylist={socket.restorePlaylist} />
@@ -178,8 +178,8 @@ function GuestRoom({ code }: { code: string }) {
           karaoke={settings.karaoke}
           defaultSinger={nickname}
           needsApproval={settings.guestApproval && !me?.coHost}
-          unavailableVideos={new Set(queue.map(item => item.videoId))}
-          requested={new Set(requests.map(item => item.videoId))}
+          unavailableVideos={unlimited ? undefined : new Set(queue.map(item => item.videoId))}
+          requested={unlimited ? undefined : new Set(requests.map(item => item.videoId))}
           playing={currentTrack?.videoId}
           blocked={blocked}
           playlistBlocked={!isConnected}
@@ -202,6 +202,8 @@ function GuestRoom({ code }: { code: string }) {
         onSearch={() => go('searchTab')} blocked={blocked}
         onRemove={isConnected ? socket.removeFromQueue : undefined}
         onReorder={tab === 'queueTab' && isConnected && me?.coHost && !settings.fairQueue ? socket.reorderQueue : undefined}
+        onShuffle={tab === 'queueTab' && isConnected && me?.coHost && !settings.fairQueue ? socket.shuffleQueue : undefined}
+        onClear={tab === 'queueTab' && isConnected && me?.coHost ? socket.clearQueue : undefined}
         onRequeue={({ videoId, title, channelTitle, thumbnailUrl, durationSeconds }) =>
           socket.addToQueue({ videoId, title, channelTitle, thumbnailUrl, durationSeconds, addedBy: nickname, singer: settings.karaoke ? nickname : undefined })} />}
     </main>

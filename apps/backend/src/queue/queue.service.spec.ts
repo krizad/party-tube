@@ -238,7 +238,7 @@ describe('QueueService', () => {
 
   it('bypasses the per-identity quota for addTrack and undoRemoval when unlimitedQueue is enabled', async () => {
     mockPrismaService.room.findUnique.mockResolvedValueOnce({ unlimitedQueue: true, guestApproval: false, karaoke: false });
-    mockPrismaService.queueItem.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ orderIndex: 9 });
+    mockPrismaService.queueItem.findFirst.mockResolvedValueOnce({ orderIndex: 9 });
     mockPrismaService.queueItem.create.mockResolvedValueOnce({ id: 'created' });
     await service.addTrack('room-1', {
       videoId: 'dQw4w9WgXcQ', title: 'Unlimited Song', thumbnailUrl: '', channelTitle: 'Artist',
@@ -250,7 +250,6 @@ describe('QueueService', () => {
     });
 
     mockPrismaService.room.findUnique.mockResolvedValueOnce({ unlimitedQueue: true });
-    mockPrismaService.queueItem.count.mockResolvedValueOnce(0);
     const song = {
       roomId: 'r', id: 'i', requesterId: 'abc', addedBy: 'A', videoId: 'track', title: 'Test',
       thumbnailUrl: '', channelTitle: '', durationSeconds: 120, singer: null, status: 'PENDING',
@@ -258,7 +257,43 @@ describe('QueueService', () => {
     };
     mockPrismaService.queueItem.create.mockResolvedValueOnce(song);
     await expect(service.undoRemoval(song)).resolves.toEqual(song);
-    expect(mockPrismaService.queueItem.count).toHaveBeenCalledTimes(1);
+    expect(mockPrismaService.queueItem.count).not.toHaveBeenCalled();
+  });
+
+  it('allows duplicate videoId in addTrack when unlimitedQueue is enabled', async () => {
+    mockPrismaService.room.findUnique.mockResolvedValueOnce({ unlimitedQueue: true, guestApproval: false, karaoke: false });
+    mockPrismaService.queueItem.findFirst.mockResolvedValueOnce({ orderIndex: 3 });
+    mockPrismaService.queueItem.create.mockResolvedValueOnce({ id: 'dup-created' });
+    await service.addTrack('room-1', {
+      videoId: 'dQw4w9WgXcQ', title: 'Duplicate Song', thumbnailUrl: '', channelTitle: 'Artist',
+      durationSeconds: 120, addedBy: 'Guest', requesterId: 'guest-1', isHost: false,
+    });
+    expect(mockPrismaService.queueItem.findFirst).toHaveBeenCalledTimes(1);
+    expect(mockPrismaService.queueItem.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ videoId: 'dQw4w9WgXcQ', status: 'PENDING', orderIndex: 4 }),
+    });
+  });
+
+  it('shuffles pending items and persists new orderIndex values', async () => {
+    const items = [
+      { id: 'a', orderIndex: 0 },
+      { id: 'b', orderIndex: 1 },
+      { id: 'c', orderIndex: 2 },
+    ];
+    mockPrismaService.queueItem.findMany.mockResolvedValueOnce([...items]);
+    mockPrismaService.queueItem.update.mockResolvedValue({});
+    const result = await service.shuffleQueue('room-1');
+    expect(result.map((i) => i.id).sort()).toEqual(['a', 'b', 'c']);
+    expect(result.map((i) => i.id)).not.toEqual(['a', 'b', 'c']);
+    expect(mockPrismaService.queueItem.update).toHaveBeenCalled();
+  });
+
+  it('clears only PENDING items in clearQueue and returns the deleted count', async () => {
+    mockPrismaService.queueItem.deleteMany = jest.fn().mockResolvedValueOnce({ count: 4 });
+    await expect(service.clearQueue('room-1')).resolves.toBe(4);
+    expect(mockPrismaService.queueItem.deleteMany).toHaveBeenCalledWith({
+      where: { roomId: 'room-1', status: 'PENDING' },
+    });
   });
 
   it('rejects fractional reorder indices before accessing the database', async () => {

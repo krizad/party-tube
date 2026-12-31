@@ -31,6 +31,7 @@ export interface HostPlayerHandle {
 
 interface HostPlayerProps {
   currentTrack: QueueItem | null;
+  nextTrack?: Pick<QueueItem, 'id' | 'title' | 'singer' | 'addedBy' | 'thumbnailUrl'> | null;
   nextSinger?: string | null;
   hasNext?: boolean;
   karaoke?: boolean;
@@ -59,6 +60,7 @@ interface HostPlayerProps {
 
 export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   currentTrack,
+  nextTrack,
   nextSinger,
   hasNext = false,
   karaoke,
@@ -89,6 +91,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   const [cheer, setCheer] = useState<typeof reaction>();
   const [applauseBanner, setApplauseBanner] = useState<string | null>(null);
   const [introTrack, setIntroTrack] = useState<QueueItem | null>(null);
+  const [showUpNext, setShowUpNext] = useState(false);
   const syncTimeRef = useRef(syncTime);
   syncTimeRef.current = syncTime;
   const lastConfettiRef = useRef(0);
@@ -359,6 +362,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     skipSegmentsRef.current = [];
     skippedSegmentsRef.current = new Set();
     setSkipNotice(null);
+    setShowUpNext(false);
   }, [trackId]);
 
   // Announce the upcoming song title briefly when a new track starts from the beginning.
@@ -525,6 +529,9 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
         savePosition(loadedTrackId.current, cur);
         if (dur > 0) lastDuration.current = dur;
         setDuration((prev) => (prev === dur ? prev : dur));
+        const remaining = dur > 0 ? dur - position : 0;
+        const shouldShowUpNext = dur >= 20 && remaining > 1 && remaining <= 15;
+        setShowUpNext((prev) => (prev === shouldShowUpNext ? prev : shouldShowUpNext));
         if (onTimeUpdate) {
           onTimeUpdate(cur, dur, false, true);
         }
@@ -533,6 +540,24 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
 
     return () => clearInterval(interval);
   }, [isPlaying, trackId, trackDuration, onTimeUpdate, savePosition, skipIntro, mirrorMode, finishCurrentTrack]);
+
+  useEffect(() => {
+    if (!isPlaying && !mirrorMode) {
+      setShowUpNext(false);
+    }
+  }, [isPlaying, mirrorMode]);
+
+  useEffect(() => {
+    if (!mirrorMode) return;
+    if (!trackId || !syncPlaying || typeof syncTime !== 'number') {
+      setShowUpNext(false);
+      return;
+    }
+    const dur = trackDuration || lastDuration.current;
+    const remaining = dur > 0 ? dur - syncTime : 0;
+    const shouldShowUpNext = dur >= 20 && remaining > 1 && remaining <= 15;
+    setShowUpNext((prev) => (prev === shouldShowUpNext ? prev : shouldShowUpNext));
+  }, [mirrorMode, syncTime, syncPlaying, trackDuration, trackId]);
 
   // Secondary/mirror TV displays stay synced to the primary TV timeline and play state.
   const lastMirrorSeekRef = useRef(0);
@@ -856,6 +881,35 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             >
               <FastForward className="h-3.5 w-3.5" aria-hidden="true" />
               {t(skipNotice)}
+            </div>
+          )}
+
+          {showUpNext && currentTrack && nextTrack && !showQr && !playbackFailed && !autoplayBlocked && resumeAt === null && !introTrack && (
+            <div
+              role="status"
+              className="pointer-events-none absolute bottom-4 right-4 z-[18] flex max-w-[min(86%,380px)] items-center gap-3 rounded-xl border border-party-accent/40 bg-black/85 px-3.5 py-2.5 text-left shadow-xl backdrop-blur"
+            >
+              {nextTrack.thumbnailUrl && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={nextTrack.thumbnailUrl}
+                  alt=""
+                  className="h-11 w-16 shrink-0 rounded-md border border-white/10 object-cover"
+                />
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-party-accent">
+                  {t('upNext')}
+                </p>
+                <p className="line-clamp-1 text-sm font-semibold text-white">
+                  {nextTrack.title}
+                </p>
+                <p className="truncate text-xs text-white/70">
+                  {karaoke
+                    ? t('sungBy', { name: nextTrack.singer || nextTrack.addedBy })
+                    : nextTrack.addedBy}
+                </p>
+              </div>
             </div>
           )}
 

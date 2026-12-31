@@ -1,4 +1,5 @@
 module.exports = {
+  watchman: false,
   moduleFileExtensions: ['js', 'json', 'ts'],
   rootDir: 'src',
   testRegex: '.*\\.spec\\.ts$',
