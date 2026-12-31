@@ -48,6 +48,7 @@ export function usePartySocket({
   const { t } = useTranslation();
   const [reaction, setReaction] = useState<{ emoji: string; id: number }>();
   const [showTvQr, setShowTvQr] = useState(false);
+  const [showTvQueue, setShowTvQueue] = useState(false);
   const [testApplauseId, setTestApplauseId] = useState(0);
   const [declined, setDeclined] = useState<{ title: string; videoId: string }>();
   const socketRef = useRef<Socket | null>(null);
@@ -177,6 +178,9 @@ export function usePartySocket({
       clearTimeout(qrTimer);
       setShowTvQr(true);
       qrTimer = setTimeout(() => setShowTvQr(false), 15000);
+    });
+    socket.on('room:tv_queue', (data?: { visible?: boolean }) => {
+      setShowTvQueue((prev) => (typeof data?.visible === 'boolean' ? data.visible : !prev));
     });
     socket.on('player:test_applause', () => {
       setTestApplauseId(Date.now());
@@ -463,10 +467,12 @@ export function usePartySocket({
     isConnected,
     roomState,
     me: members.find(member => member.socketId === socketId),
-    reaction, showTvQr, testApplauseId, declined, getRecap, pairTv,
+    reaction, showTvQr, showTvQueue, testApplauseId, declined, getRecap, pairTv,
     clearDeclined: () => setDeclined(undefined),
     sendReaction: (emoji: string) => sendRoomAction('room:reaction', { emoji }),
     showQrOnTv: () => sendRoomAction('room:show_qr', {}),
+    toggleTvQueue: (visible?: boolean) => sendRoomAction('room:tv_queue', visible !== undefined ? { visible } : {}),
+    toggleHideVideoFromTv: () => sendRoomAction('room:tv_toggle_hide_video', {}),
     testApplauseOnTv: () => sendRoomAction('player:test_applause', {}),
     setCoHost: (socketId: string, enabled: boolean) => sendRoomAction('room:cohost', { socketId, enabled }),
     transferHost: (socketId: string) => sendRoomAction('room:transfer_host', { socketId }),
@@ -490,7 +496,8 @@ export function usePartySocket({
     requests: roomState?.requests ?? [],
     skipVote,
     hasSkipVote: socketId !== undefined && skipVote.voters.includes(socketId),
-    updateSettings: (settings: RoomSettings) => sendRoomAction('room:settings', { settings }),
+    updateSettings: (settings: RoomSettings, title?: string) =>
+      sendRoomAction('room:settings', title !== undefined ? { settings, title } : { settings }),
     decideRequest: (queueItemId: string, approved: boolean) =>
       sendRoomAction('queue:decide_request', { queueItemId, approved }),
     voteSkip: () => {

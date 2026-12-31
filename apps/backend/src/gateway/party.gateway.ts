@@ -625,8 +625,34 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   @SubscribeMessage('room:show_qr')
   handleQr(@ConnectedSocket() client: Socket, @MessageBody() data: { roomCode: string }) {
-    if (!data || !this.requireHostSession(client, data.roomCode)) return;
-    this.server.to('room:' + data.roomCode).emit('room:show_qr');
+    const roomCode = typeof data?.roomCode === 'string' ? data.roomCode.trim().toUpperCase() : '';
+    if (!roomCode) return;
+    if (!this.isPlaybackDevice(client, roomCode) && !this.requireHostSession(client, roomCode)) return;
+    this.server.to('room:' + roomCode).emit('room:show_qr');
+  }
+
+  @SubscribeMessage('room:tv_queue')
+  handleTvQueue(@ConnectedSocket() client: Socket, @MessageBody() data: { roomCode: string; visible?: boolean }) {
+    const roomCode = typeof data?.roomCode === 'string' ? data.roomCode.trim().toUpperCase() : '';
+    if (!roomCode) return;
+    const session = this.socketRoomMap.get(client.id);
+    const isHost = session?.role === 'host' && session.roomCode === roomCode;
+    if (!isHost && !this.isPlaybackDevice(client, roomCode)) return;
+    this.server.to('room:' + roomCode).emit('room:tv_queue', typeof data?.visible === 'boolean' ? { visible: data.visible } : {});
+  }
+
+  @SubscribeMessage('room:tv_toggle_hide_video')
+  async handleTvToggleHideVideo(@ConnectedSocket() client: Socket, @MessageBody() data: { roomCode: string }) {
+    const roomCode = typeof data?.roomCode === 'string' ? data.roomCode.trim().toUpperCase() : '';
+    if (!roomCode || !this.isPlaybackDevice(client, roomCode)) return;
+    try {
+      const room = await this.prisma.room.findUnique({ where: { code: roomCode } });
+      if (!room) return;
+      await this.prisma.room.update({ where: { code: roomCode }, data: { hideVideo: !room.hideVideo } });
+      await this.broadcastRoomState(roomCode);
+    } catch (error) {
+      this.logger.error('Could not toggle hideVideo from TV', error);
+    }
   }
 
   @SubscribeMessage('player:test_applause')
@@ -708,7 +734,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @SubscribeMessage('room:settings')
   async handleSettings(
     @ConnectedSocket() client: Socket,
-    @MessageBody() payload: { roomCode: string; settings: RoomSettings },
+    @MessageBody() payload: { roomCode: string; settings: RoomSettings; title?: string },
   ) {
     const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
     if (!this.requireHostSession(client, roomCode)) return;
@@ -725,7 +751,11 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
       return;
     }
     try {
-      await this.prisma.room.update({ where: { code: roomCode }, data: this.roomSettings(settings) });
+      const cleanedTitle = typeof payload.title === 'string' ? payload.title.trim().slice(0, 50) : '';
+      await this.prisma.room.update({
+        where: { code: roomCode },
+        data: { ...this.roomSettings(settings), ...(cleanedTitle ? { title: cleanedTitle } : {}) },
+      });
       if (settings.skipMode === 'off') this.votes.delete(roomCode);
       await this.broadcastRoomState(roomCode);
     } catch (error) {
@@ -1183,7 +1213,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const room = await this.prisma.room.findUnique({ where: { code: roomCode } });
       if (!room) return;
 
-      if (!payload.hostToken || room.hostToken !== payload.hostToken) {
+      if ((!payload.hostToken || room.hostToken !== payload.hostToken) && !this.isPlaybackDevice(client, roomCode)) {
         client.emit('error:message', { code: 'UNAUTHORIZED', message: 'Only host can skip tracks' });
         return;
       }

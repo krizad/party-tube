@@ -93,9 +93,18 @@ export class QueueService {
       song.plays++;
       songs.set(item.videoId, song);
     }
+    const videoIds: string[] = [];
+    const seenVideoIds = new Set<string>();
+    for (const item of [...played].reverse()) {
+      if (seenVideoIds.has(item.videoId)) continue;
+      seenVideoIds.add(item.videoId);
+      videoIds.push(item.videoId);
+      if (videoIds.length >= 50) break;
+    }
     return {
       total: played.length, unique: songs.size, requesters: requesters.size,
       favorites: [...songs.values()].filter(song => song.plays > 1).sort((a, b) => b.plays - a.plays).slice(0, 5),
+      videoIds,
     };
   }
 

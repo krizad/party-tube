@@ -21,6 +21,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import {
   ArrowUp,
+  ArrowUpToLine,
   ArrowDown,
   GripVertical,
   MoreHorizontal,
@@ -321,6 +322,11 @@ export function LiveQueue({
           <div className="grid gap-2">
             {onReorder && (
               <>
+                {index > 0 && (
+                  <button className="primary" onClick={() => { onReorder(index, 0); select(''); }}>
+                    <ArrowUpToLine size={18} />{t('playNext')}
+                  </button>
+                )}
                 <button className="secondary" disabled={!index} onClick={() => { onReorder(index, index - 1); select(''); }}>
                   <ArrowUp size={18} />{t('moveUp')}
                 </button>

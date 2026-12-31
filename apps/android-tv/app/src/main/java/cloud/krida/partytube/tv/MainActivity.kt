@@ -141,6 +141,22 @@ class MainActivity : AppCompatActivity() {
                     webView.evaluateJavascript("window.__partytubeRemote?.pause?.()", null)
                     return true
                 }
+                KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                    webView.evaluateJavascript("window.__partytubeRemote?.skipTrack?.()", null)
+                    return true
+                }
+                KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_GUIDE -> {
+                    webView.evaluateJavascript("window.__partytubeRemote?.toggleQueue?.()", null)
+                    return true
+                }
+                KeyEvent.KEYCODE_CAPTIONS, KeyEvent.KEYCODE_PROG_BLUE -> {
+                    webView.evaluateJavascript("window.__partytubeRemote?.toggleHideVideo?.()", null)
+                    return true
+                }
+                KeyEvent.KEYCODE_PROG_YELLOW -> {
+                    webView.evaluateJavascript("window.__partytubeRemote?.toggleQr?.()", null)
+                    return true
+                }
                 KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS -> {
                     showTvMenu()
                     return true
@@ -288,6 +304,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun showTvMenu() {
         val items = arrayOf(
+            getString(R.string.menu_skip),
+            getString(R.string.menu_toggle_queue),
+            getString(R.string.menu_show_qr),
+            getString(R.string.menu_toggle_mv),
             getString(R.string.menu_pair),
             getString(R.string.menu_reload),
             getString(R.string.menu_settings),
@@ -297,14 +317,18 @@ class MainActivity : AppCompatActivity() {
             .setTitle(R.string.menu_title)
             .setItems(items) { _, which ->
                 when (which) {
-                    0 -> {
+                    0 -> webView.evaluateJavascript("window.__partytubeRemote?.skipTrack?.()", null)
+                    1 -> webView.evaluateJavascript("window.__partytubeRemote?.toggleQueue?.()", null)
+                    2 -> webView.evaluateJavascript("window.__partytubeRemote?.toggleQr?.()", null)
+                    3 -> webView.evaluateJavascript("window.__partytubeRemote?.toggleHideVideo?.()", null)
+                    4 -> {
                         val url = resolveServerUrl()
                         if (url.isBlank()) showUrlSetupOverlay("", null)
                         else loadTvPairing(url)
                     }
-                    1 -> webView.reload()
-                    2 -> showUrlSetupOverlay(resolveServerUrl(), null)
-                    3 -> finish()
+                    5 -> webView.reload()
+                    6 -> showUrlSetupOverlay(resolveServerUrl(), null)
+                    7 -> finish()
                 }
             }
             .show()

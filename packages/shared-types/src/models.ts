@@ -68,6 +68,7 @@ export interface PartyRecap {
   unique: number;
   requesters: number;
   favorites: { title: string; plays: number }[];
+  videoIds?: string[];
 }
 
 export interface RoomState {

@@ -32,6 +32,8 @@ export interface HostPlayerHandle {
 interface HostPlayerProps {
   currentTrack: QueueItem | null;
   nextTrack?: Pick<QueueItem, 'id' | 'title' | 'singer' | 'addedBy' | 'thumbnailUrl'> | null;
+  upcomingQueue?: QueueItem[];
+  showQueueOverlay?: boolean;
   nextSinger?: string | null;
   hasNext?: boolean;
   karaoke?: boolean;
@@ -61,6 +63,8 @@ interface HostPlayerProps {
 export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   currentTrack,
   nextTrack,
+  upcomingQueue,
+  showQueueOverlay = false,
   nextSinger,
   hasNext = false,
   karaoke,
@@ -881,6 +885,34 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             >
               <FastForward className="h-3.5 w-3.5" aria-hidden="true" />
               {t(skipNotice)}
+            </div>
+          )}
+
+          {showQueueOverlay && currentTrack && !showQr && !playbackFailed && !autoplayBlocked && resumeAt === null && !introTrack && (
+            <div
+              role="status"
+              className="pointer-events-none absolute top-4 right-4 z-[18] w-[min(42cqw,320px)] max-w-[85%] rounded-xl border border-party-line bg-black/85 p-3.5 text-left text-white shadow-xl backdrop-blur"
+            >
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-party-accent">
+                {t('upNext')} · {(upcomingQueue ?? []).length}
+              </p>
+              {upcomingQueue && upcomingQueue.length > 0 ? (
+                <ol className="space-y-1.5">
+                  {upcomingQueue.slice(0, 5).map((item, idx) => (
+                    <li key={item.id} className="flex items-start gap-2 text-xs">
+                      <span className="mt-0.5 font-mono text-party-accent">{idx + 1}.</span>
+                      <div className="min-w-0 flex-1">
+                        <p className="line-clamp-1 font-medium text-white">{item.title}</p>
+                        <p className="truncate text-[11px] text-white/65">
+                          {karaoke ? t('sungBy', { name: item.singer || item.addedBy }) : item.addedBy}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="text-xs text-white/70">{t('queueEmpty')}</p>
+              )}
             </div>
           )}
 

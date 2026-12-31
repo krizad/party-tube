@@ -9,6 +9,10 @@
     <string name="change_url_button">เปลี่ยน Server URL</string>
     <string name="error_title">ไม่สามารถเชื่อมต่อ PartyTube ได้</string>
     <string name="menu_title">PartyTube TV</string>
+    <string name="menu_skip">ข้ามเพลง</string>
+    <string name="menu_toggle_queue">แสดง / ซ่อนคิวเพลงบนจอ</string>
+    <string name="menu_show_qr">แสดง QR Code 15 วินาที</string>
+    <string name="menu_toggle_mv">สลับโหมดปิด / แสดง MV</string>
     <string name="menu_pair">กลับหน้าจับคู่ทีวี (/tv)</string>
     <string name="menu_reload">โหลดหน้าใหม่</string>
     <string name="menu_settings">ตั้งค่า Server URL</string>

@@ -2,23 +2,36 @@
 
 import { useState } from 'react';
 import { ChevronDown, Volume2 } from 'lucide-react';
-import type { RoomSettings } from '@partytube/shared-types';
+import { roomPresets, type RoomPreset, type RoomSettings } from '@partytube/shared-types';
 import { useTranslation } from '@/lib/i18n';
 import { playEndApplause } from '@/lib/soundEffects';
 import { PartyDialog } from './PartyDialog';
 
 interface Props {
+  title?: string;
   settings: RoomSettings;
-  onSave: (settings: RoomSettings) => void;
+  onSave: (settings: RoomSettings, title?: string) => void;
   onTestApplause?: () => void;
   onClose: () => void;
 }
 
-export function PartySettings({ settings, onSave, onTestApplause, onClose }: Props) {
+export function PartySettings({ title, settings, onSave, onTestApplause, onClose }: Props) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState(settings);
+  const [roomTitle, setRoomTitle] = useState(title ?? '');
   const basic = ['karaoke', 'hideVideo', 'skipIntro', 'endApplause', 'fairQueue', 'unlimitedQueue'] as const;
   const permissions = ['guestApproval', 'guestSeek'] as const;
+
+  const isPresetActive = (key: RoomPreset) => {
+    const p = roomPresets[key];
+    return (
+      draft.fairQueue === p.fairQueue &&
+      draft.unlimitedQueue === p.unlimitedQueue &&
+      draft.guestApproval === p.guestApproval &&
+      draft.karaoke === p.karaoke &&
+      draft.skipMode === p.skipMode
+    );
+  };
 
   function toggle(key: typeof basic[number] | typeof permissions[number]) {
     if (key === 'endApplause') {
@@ -61,9 +74,48 @@ export function PartySettings({ settings, onSave, onTestApplause, onClose }: Pro
     <PartyDialog title={t('partySettings')} onClose={onClose}>
       <form className="space-y-3" onSubmit={(event) => {
         event.preventDefault();
-        onSave({ ...draft, skipThreshold: draft.skipThreshold || settings.skipThreshold });
+        onSave({ ...draft, skipThreshold: draft.skipThreshold || settings.skipThreshold }, roomTitle.trim() || undefined);
         onClose();
       }}>
+        <label className="grid gap-1 text-sm">
+          <span className="font-medium">{t('roomTitleLabel')}</span>
+          <input
+            type="text"
+            maxLength={50}
+            value={roomTitle}
+            placeholder={t('partyNamePlaceholder')}
+            onChange={(event) => setRoomTitle(event.target.value)}
+            className="field"
+          />
+        </label>
+        <div className="grid gap-1.5 text-sm">
+          <span className="font-medium">{t('quickPresetLabel')}</span>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(Object.keys(roomPresets) as RoomPreset[]).map((key) => {
+              const active = isPresetActive(key);
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setDraft({
+                    ...roomPresets[key],
+                    hideVideo: draft.hideVideo,
+                    skipIntro: draft.skipIntro,
+                    endApplause: draft.endApplause,
+                  })}
+                  className={`min-h-10 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                    active
+                      ? 'border-party-accent bg-party-selected text-party-accent'
+                      : 'border-party-line bg-party-control text-party-ink hover:bg-party-hover'
+                  }`}
+                >
+                  {t(key)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
         {basic.map(toggle)}
         <details className="group rounded-lg border border-party-line px-3">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium [&::-webkit-details-marker]:hidden">

@@ -21,6 +21,7 @@ describe('PartyGateway room and playback state', () => {
   let getCurrentTrack: jest.Mock;
   let findRoom: jest.Mock;
   let updateRoom: jest.Mock;
+  let updateRoomRecord: jest.Mock;
   let writeCheckpoint: jest.Mock;
 
   beforeEach(async () => {
@@ -29,6 +30,7 @@ describe('PartyGateway room and playback state', () => {
     createSession = jest.fn();
     findRoom = jest.fn().mockResolvedValue(room);
     updateRoom = jest.fn().mockResolvedValue({ count: 1 });
+    updateRoomRecord = jest.fn().mockResolvedValue({});
     writeCheckpoint = jest.fn().mockResolvedValue({ count: 1 });
     emitToRoom = jest.fn();
     reorderQueue = jest.fn();
@@ -43,7 +45,7 @@ describe('PartyGateway room and playback state', () => {
         {
           provide: PrismaService,
           useValue: {
-            room: { findUnique: findRoom, updateMany: updateRoom },
+            room: { findUnique: findRoom, updateMany: updateRoom, update: updateRoomRecord },
             queueItem: { updateMany: writeCheckpoint },
             guestSession: { create: createSession, deleteMany: jest.fn() },
           },
@@ -702,6 +704,65 @@ describe('PartyGateway room and playback state', () => {
     await gateway.handleClearQueue(guest, { roomCode: room.code });
     expect(shuffleQueue).toHaveBeenCalledWith(room.id);
     expect(clearQueue).toHaveBeenCalledWith(room.id);
+  });
+
+  it('updates room title via room:settings and allows primary TV display to control overlay, QR, hideVideo, and skip', async () => {
+    const guest = {
+      id: 'guest-ctrl', connected: true, join: jest.fn(), emit: jest.fn(),
+      to: jest.fn().mockReturnValue({ emit: emitToRoom }),
+    } as unknown as Socket;
+    const tv = {
+      id: 'tv-ctrl', connected: true, join: jest.fn(), emit: jest.fn(),
+      to: jest.fn().mockReturnValue({ emit: emitToRoom }),
+    } as unknown as Socket;
+
+    await gateway.handleJoinRoom(socket, {
+      roomCode: room.code, nickname: 'Host', role: 'host', hostToken: room.hostToken,
+    });
+    const displayToken = (socket.emit as jest.Mock).mock.calls.find(([event]) => event === 'host:display_token')?.[1];
+    await gateway.handleJoinRoom(guest, { roomCode: room.code, nickname: 'Mint', role: 'guest' });
+    await gateway.handleJoinRoom(tv, { roomCode: room.code, nickname: 'TV', role: 'display', displayToken, displaySessionId: 'session-ctrl-tv' });
+
+    // Host updates settings + room title
+    await gateway.handleSettings(socket, {
+      roomCode: room.code,
+      title: '  New Year Party  ',
+      settings: {
+        fairQueue: false, unlimitedQueue: true, guestApproval: false, guestSeek: false,
+        karaoke: false, hideVideo: false, skipIntro: true, endApplause: true,
+        skipMode: 'off', skipThreshold: 2,
+      },
+    });
+    expect(updateRoomRecord).toHaveBeenCalledWith(expect.objectContaining({
+      where: { code: room.code },
+      data: expect.objectContaining({ title: 'New Year Party', unlimitedQueue: true }),
+    }));
+
+    // Regular guest rejected from TV queue overlay & hideVideo toggle
+    emitToRoom.mockClear();
+    updateRoomRecord.mockClear();
+    gateway.handleTvQueue(guest, { roomCode: room.code, visible: true });
+    await gateway.handleTvToggleHideVideo(guest, { roomCode: room.code });
+    expect(emitToRoom).not.toHaveBeenCalledWith('room:tv_queue', expect.anything());
+    expect(updateRoomRecord).not.toHaveBeenCalled();
+
+    // Primary TV display allowed to show QR, toggle queue overlay, toggle hideVideo, and skip
+    gateway.handleQr(tv, { roomCode: room.code });
+    expect(emitToRoom).toHaveBeenCalledWith('room:show_qr');
+
+    gateway.handleTvQueue(tv, { roomCode: room.code, visible: true });
+    expect(emitToRoom).toHaveBeenCalledWith('room:tv_queue', { visible: true });
+
+    findRoom.mockResolvedValue({ ...room, hideVideo: false });
+    await gateway.handleTvToggleHideVideo(tv, { roomCode: room.code });
+    expect(updateRoomRecord).toHaveBeenCalledWith({
+      where: { code: room.code },
+      data: { hideVideo: true },
+    });
+
+    advanceTrack.mockClear();
+    await gateway.handlePlayerSkip(tv, { roomCode: room.code, trackId: 'playing' });
+    expect(skipTrack).toHaveBeenCalledWith(room.id, 'playing');
   });
 
 });

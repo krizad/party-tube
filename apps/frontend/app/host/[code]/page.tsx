@@ -17,7 +17,7 @@ import { PartySettings } from '@/components/PartySettings';
 import { PartyDialog } from '@/components/PartyDialog';
 import { TvController } from '@/components/TvController';
 import { SavedPlaylists } from '@/components/SavedPlaylists';
-import { QrCode, Plus, Settings, ListMusic, ListVideo, Monitor, Copy, Maximize, ChartColumn, Users, Tv, Loader2, Video, VideoOff, Search } from 'lucide-react';
+import { QrCode, Plus, Settings, ListMusic, ListVideo, Monitor, Copy, Maximize, ChartColumn, Users, Tv, Loader2, Video, VideoOff, Search, ExternalLink } from 'lucide-react';
 import { normalizeCode, readList, roomKey, saveList, validCode, type RecentRoom } from '@/lib/party';
 import { toast } from 'sonner';
 import { useTranslation } from '@/lib/i18n';
@@ -84,7 +84,7 @@ export default function HostPage() {
   }, [router, t]);
 
   const {
-    getRecap, pairTv, setCoHost, transferHost, reaction, setAutoDj, showQrOnTv, testApplauseOnTv, roomState, joinError,
+    getRecap, pairTv, setCoHost, transferHost, reaction, setAutoDj, showQrOnTv, showTvQueue, toggleTvQueue, testApplauseOnTv, roomState, joinError,
     isConnected, isPlaybackOwner, playbackDevice, playbackCommand, issuedDisplayToken,
     isPlaying, currentTime, duration, controlPlayback, seekTrack,
     settings, requests, skipVote, updateSettings, decideRequest, restorePlaylist,
@@ -231,6 +231,16 @@ export default function HostPage() {
             {isPlaybackOwner && <button className="secondary" onClick={() => player.current?.toggleFullscreen()}><Maximize size={16} /> {t('tvFullscreen')}</button>}
             {isConnected && playbackDevice?.role === 'display' && playbackDevice.socketId &&
               <button className="secondary" onClick={showQrOnTv}><QrCode size={16} />{t('remoteQR')}</button>}
+            {isConnected && playbackDevice?.role === 'display' && playbackDevice.socketId && (
+              <button
+                type="button"
+                aria-pressed={showTvQueue}
+                onClick={() => toggleTvQueue(!showTvQueue)}
+                className={`secondary ${showTvQueue ? '!border-party-accent/40 !bg-party-selected !text-party-accent' : ''}`}
+              >
+                <ListMusic size={16} />{t('tvQueueOverlayBtn')}
+              </button>
+            )}
             <button type="button" onClick={() => setShowTvLink(true)} disabled={!isConnected || !tvPath}
               className="flex min-h-11 items-center gap-2 rounded-xl bg-party-control px-3 text-sm disabled:opacity-50">
               <Monitor className="h-4 w-4 text-party-soft" aria-hidden="true" />
@@ -327,6 +337,37 @@ export default function HostPage() {
             <span className="min-w-0 break-words">{song.title}</span><strong>×{song.plays}</strong>
           </div>)}
         </>}
+        {recap.videoIds && recap.videoIds.length > 0 && (() => {
+          const playlistUrl = `https://www.youtube.com/watch_videos?video_ids=${recap.videoIds.map(encodeURIComponent).join(',')}`;
+          return (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <a
+                href={playlistUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="primary flex-1 justify-center text-sm"
+              >
+                <ExternalLink size={16} aria-hidden="true" />
+                {t('openRecapYoutube')}
+              </a>
+              <button
+                type="button"
+                className="secondary text-sm"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(playlistUrl);
+                    toast.success(t('recapLinkCopied'));
+                  } catch {
+                    toast.error(t('copyFail'));
+                  }
+                }}
+              >
+                <Copy size={16} aria-hidden="true" />
+                {t('copyRecapLink')}
+              </button>
+            </div>
+          );
+        })()}
         {history.length > 0 && <h3 className="text-party-soft mt-4 mb-1">{t(history.length < recap.total ? 'latestTracks' : 'historyTab')}</h3>}
         {history.length === 0 && <p>{t('historyEmpty')}</p>}
         {history.map(item => <p className="text-sm break-words py-2 border-t border-party-line" key={item.id}>
@@ -392,6 +433,7 @@ export default function HostPage() {
 
       {showSettings && (
         <PartySettings
+          title={roomState?.title}
           settings={settings}
           onSave={updateSettings}
           onTestApplause={isConnected && playbackDevice?.role === 'display' && playbackDevice.socketId ? testApplauseOnTv : undefined}

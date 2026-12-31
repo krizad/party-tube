@@ -15,6 +15,10 @@ declare global {
       togglePlayPause: () => void;
       play: () => void;
       pause: () => void;
+      skipTrack: () => void;
+      toggleQr: () => void;
+      toggleQueue: () => void;
+      toggleHideVideo: () => void;
       toggleFullscreen: () => void;
       openPairing: () => void;
     };
@@ -50,9 +54,9 @@ export default function DisplayPage() {
   }, [roomCode, searchParams]);
 
   const {
-    reaction, showTvQr, testApplauseId, isConnected, isPlaybackOwner, keepDisplayPlayer, roomState, playbackDevice, playbackCommand, joinError, currentTrack, queue,
+    reaction, showTvQr, showTvQueue, testApplauseId, isConnected, isPlaybackOwner, keepDisplayPlayer, roomState, playbackDevice, playbackCommand, joinError, currentTrack, queue,
     isPlaying, currentTime,
-    settings, notifyPlayerEnded, notifyPlaybackError, sendTimeUpdate, notifyPlayerState,
+    settings, showQrOnTv, toggleTvQueue, toggleHideVideoFromTv, skipTrack, notifyPlayerEnded, notifyPlaybackError, sendTimeUpdate, notifyPlayerState,
   } = usePartySocket({
     roomCode: token ? roomCode : '',
     nickname: 'TV Display',
@@ -103,6 +107,10 @@ export default function DisplayPage() {
       togglePlayPause: () => playerRef.current?.togglePlayPause(),
       play: () => playerRef.current?.play(),
       pause: () => playerRef.current?.pause(),
+      skipTrack: () => skipTrack(),
+      toggleQr: () => showQrOnTv(),
+      toggleQueue: () => toggleTvQueue(),
+      toggleHideVideo: () => toggleHideVideoFromTv(),
       toggleFullscreen: () => playerRef.current?.toggleFullscreen(),
       openPairing,
     };
@@ -119,9 +127,18 @@ export default function DisplayPage() {
       } else if (event.key === 'MediaPause') {
         event.preventDefault();
         playerRef.current?.pause();
+      } else if (event.key === 'MediaTrackNext') {
+        event.preventDefault();
+        skipTrack();
       } else if (!inControl && (event.key === ' ' || event.key === 'k' || event.key === 'K')) {
         event.preventDefault();
         playerRef.current?.togglePlayPause();
+      } else if (!inControl && (event.key === 'q' || event.key === 'Q')) {
+        event.preventDefault();
+        toggleTvQueue();
+      } else if (!inControl && (event.key === 'v' || event.key === 'V')) {
+        event.preventDefault();
+        toggleHideVideoFromTv();
       }
     };
 
@@ -130,7 +147,7 @@ export default function DisplayPage() {
       window.removeEventListener('keydown', onKeyDown);
       delete window.__partytubeRemote;
     };
-  }, [router]);
+  }, [router, skipTrack, showQrOnTv, toggleTvQueue, toggleHideVideoFromTv]);
 
   const status = token === '' || joinError ? 'invalidTvLink' : isConnected ? 'tvStandby' : 'tvConnecting';
   const hideChrome = tvKiosk && showPlayer;
@@ -177,7 +194,7 @@ export default function DisplayPage() {
           hideVideo={settings.hideVideo} skipIntro={settings.skipIntro} endApplause={settings.endApplause} testApplauseId={testApplauseId}
           mirrorMode={isMirrorDisplay} syncTime={isMirrorDisplay ? currentTime : undefined} syncPlaying={isMirrorDisplay ? isPlaying : undefined}
           title={roomState?.title} reaction={reaction} showQr={showTvQr}
-          hasNext={queue.length > 0 || Boolean(roomState?.autoDj)} nextTrack={queue[0] ?? null} nextSinger={queue[0]?.singer || queue[0]?.addedBy}
+          hasNext={queue.length > 0 || Boolean(roomState?.autoDj)} nextTrack={queue[0] ?? null} upcomingQueue={queue} showQueueOverlay={showTvQueue} nextSinger={queue[0]?.singer || queue[0]?.addedBy}
           initialPlayback={checkpoint ?? (isMirrorDisplay && currentTrack ? { trackId: currentTrack.id, currentTime, isPlaying } : undefined)}
           playbackCommand={playbackCommand}
           seekRequest={seekRequest}

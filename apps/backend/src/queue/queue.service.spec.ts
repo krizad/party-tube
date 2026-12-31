@@ -212,6 +212,7 @@ describe('QueueService', () => {
     ]);
     expect(await service.recap('r')).toEqual({
       total: 52, unique: 2, requesters: 2, favorites: [{ title: 'Song', plays: 51 }],
+      videoIds: ['auto', 'v'],
     });
     expect(mockPrismaService.queueItem.findMany.mock.calls[0][0].take).toBeUndefined();
   });
