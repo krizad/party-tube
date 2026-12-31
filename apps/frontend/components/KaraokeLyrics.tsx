@@ -2,12 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import { Music2 } from 'lucide-react';
+import { FastAverageColor } from 'fast-average-color';
 import { getSyncedLyrics, type SyncedLyricLine } from '@/lib/api';
 import { useTranslation } from '@/lib/i18n';
 import { formatDuration } from '@/lib/utils';
 import { AudioVisualizer } from './AudioVisualizer';
 
 interface Props {
+  videoId?: string;
   title: string;
   artist: string;
   duration: number;
@@ -28,6 +30,7 @@ function lineAt(lines: SyncedLyricLine[], position: number): number {
 }
 
 export function KaraokeLyrics({
+  videoId,
   title,
   artist,
   duration,
@@ -43,13 +46,39 @@ export function KaraokeLyrics({
   const { t } = useTranslation();
   const [result, setResult] = useState<{ key: string; lines: SyncedLyricLine[] } | null>(null);
   const [active, setActive] = useState(-1);
-  const key = JSON.stringify([title, artist, duration]);
+  const [ambientRgb, setAmbientRgb] = useState<[number, number, number] | null>(null);
+  const key = JSON.stringify([videoId ?? '', title, artist, duration]);
   const lines = result?.key === key ? result.lines : undefined;
+
+  useEffect(() => {
+    if (!stageMode || !thumbnailUrl) {
+      setAmbientRgb(null);
+      return;
+    }
+    let cancelled = false;
+    const fac = new FastAverageColor();
+    fac
+      .getColorAsync(thumbnailUrl, { algorithm: 'dominant', crossOrigin: 'anonymous' })
+      .then((color) => {
+        if (!cancelled && color.value.length >= 3) {
+          setAmbientRgb([color.value[0], color.value[1], color.value[2]]);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setAmbientRgb(null);
+      })
+      .finally(() => {
+        fac.destroy();
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [stageMode, thumbnailUrl]);
 
   useEffect(() => {
     if (duration <= 0) return;
     const controller = new AbortController();
-    getSyncedLyrics(title, artist, duration, controller.signal)
+    getSyncedLyrics(title, artist, duration, controller.signal, videoId)
       .then((lyrics) => {
         if (!controller.signal.aborted) {
           setActive(-1);
@@ -62,7 +91,7 @@ export function KaraokeLyrics({
         }
       });
     return () => controller.abort();
-  }, [title, artist, duration, key]);
+  }, [videoId, title, artist, duration, key]);
 
   useEffect(() => {
     if (isPlaying || !lines?.length) return;
@@ -104,7 +133,14 @@ export function KaraokeLyrics({
             className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-20 blur-2xl"
           />
         )}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/75 via-black/60 to-black/85" />
+        <div
+          className="pointer-events-none absolute inset-0 transition-all duration-700"
+          style={{
+            background: ambientRgb
+              ? `radial-gradient(circle at 50% 35%, rgba(${ambientRgb[0]}, ${ambientRgb[1]}, ${ambientRgb[2]}, 0.42), rgba(18, 18, 18, 0.90) 74%)`
+              : 'linear-gradient(to bottom, rgba(0,0,0,0.75), rgba(0,0,0,0.6), rgba(0,0,0,0.85))',
+          }}
+        />
 
         {/* Top track info strip */}
         <div className="relative z-10 flex items-center justify-between gap-3 px-4 pt-3 sm:px-7 sm:pt-5">

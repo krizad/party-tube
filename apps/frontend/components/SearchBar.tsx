@@ -8,6 +8,7 @@ import { SearchResultItem } from '@partytube/shared-types';
 import Image from 'next/image';
 import { toast } from 'sonner';
 import { useTranslation } from '@/lib/i18n';
+import { VoiceSearchButton } from './VoiceSearchButton';
 
 interface SearchBarProps {
   karaoke?: boolean;
@@ -179,21 +180,25 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, karaoke, focusO
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t('searchPlaceholder')}
-          className="w-full min-h-12 pl-10 pr-14 py-2.5 bg-party-canvas text-party-ink placeholder-party-muted rounded-xl border border-party-edge focus:outline-none focus:border-party-accent text-base font-medium transition-all"
+          className="w-full min-h-12 pl-10 pr-24 py-2.5 bg-party-canvas text-party-ink placeholder-party-muted rounded-xl border border-party-edge focus:outline-none focus:border-party-accent text-base font-medium transition-all"
         />
 
-        {query && (
-          <button
-            onClick={() => {
-              setQuery('');
-              setSuggestions([]);
-              setResults([]);
-            }}
-            className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-xs text-party-muted hover:text-party-ink"
-          >
-            {t('clear')}
-          </button>
-        )}
+        <div className="absolute inset-y-0 right-1.5 flex items-center gap-1">
+          {query && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery('');
+                setSuggestions([]);
+                setResults([]);
+              }}
+              className="px-2 py-1 text-xs text-party-muted hover:text-party-ink"
+            >
+              {t('clear')}
+            </button>
+          )}
+          <VoiceSearchButton onTranscript={(spoken) => setQuery(spoken)} />
+        </div>
       </div>
 
       {karaoke && (

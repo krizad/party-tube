@@ -365,4 +365,41 @@ describe('PartyGateway room and playback state', () => {
     expect(afterDisconnect).toEqual({ ok: false, error: 'INVALID_PAIR_CODE' });
   });
 
+  it('fans out playback controls to multiple TV displays and fails over when primary TV disconnects', async () => {
+    const track = { id: 'playing', status: 'PLAYING', durationSeconds: 120 };
+    getQueue.mockResolvedValue([track]);
+    getCurrentTrack.mockResolvedValue(track);
+
+    await gateway.handleJoinRoom(socket, {
+      roomCode: room.code, nickname: 'Host', role: 'host', hostToken: room.hostToken,
+    });
+    const displayToken = (socket.emit as jest.Mock).mock.calls.find(([event]) => event === 'host:display_token')?.[1];
+
+    const tv1 = {
+      id: 'tv-1', connected: true, join: jest.fn(), emit: jest.fn(),
+      to: jest.fn().mockReturnValue({ emit: emitToRoom }),
+    } as unknown as Socket;
+    const tv2 = {
+      id: 'tv-2', connected: true, join: jest.fn(), emit: jest.fn(),
+      to: jest.fn().mockReturnValue({ emit: emitToRoom }),
+    } as unknown as Socket;
+
+    await gateway.handleJoinRoom(tv1, { roomCode: room.code, nickname: 'TV', role: 'display', displayToken, displaySessionId: 'session-tv-1' });
+    await gateway.handleJoinRoom(tv2, { roomCode: room.code, nickname: 'TV', role: 'display', displayToken, displaySessionId: 'session-tv-2' });
+
+    (gateway.server.to as jest.Mock).mockClear();
+    gateway.handlePlayerControl(socket, { roomCode: room.code, trackId: track.id, state: 'paused' });
+    expect(gateway.server.to).toHaveBeenCalledWith('tv-1');
+    expect(gateway.server.to).toHaveBeenCalledWith('tv-2');
+
+    // Only primary TV (tv-1) can advance the queue while connected
+    await gateway.handlePlayerStateChange(tv2, { roomCode: room.code, trackId: track.id, state: 'ended', currentTime: 0 });
+    expect(advanceTrack).not.toHaveBeenCalled();
+
+    // When tv-1 disconnects, tv-2 automatically takes over playback ownership
+    await gateway.handleDisconnect(tv1);
+    await gateway.handlePlayerStateChange(tv2, { roomCode: room.code, trackId: track.id, state: 'ended', currentTime: 0 });
+    expect(advanceTrack).toHaveBeenCalledWith(room.id, track.id);
+  });
+
 });

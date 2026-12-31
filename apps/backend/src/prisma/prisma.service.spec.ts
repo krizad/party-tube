@@ -42,6 +42,7 @@ describe('PrismaService schema synchronization', () => {
       'Room.guestSeek',
       'Room.karaoke',
       'Room.hideVideo',
+      'Room.skipIntro',
       'Room.skipMode',
       'Room.skipThreshold',
       'QueueItem.requesterId',
@@ -50,7 +51,7 @@ describe('PrismaService schema synchronization', () => {
       'QueueItem.playbackPaused',
       'GuestSession.ipHash',
     ]);
-    expect(executeRawUnsafe).toHaveBeenCalledTimes(14);
+    expect(executeRawUnsafe).toHaveBeenCalledTimes(15);
     expect(executeRawUnsafe).toHaveBeenCalledWith(
       'ALTER TABLE `Room` ADD COLUMN `fairQueue` BOOLEAN NOT NULL DEFAULT FALSE',
     );
@@ -77,6 +78,7 @@ describe('PrismaService schema synchronization', () => {
         { tableName: 'Room', columnName: 'guestSeek' },
         { tableName: 'Room', columnName: 'karaoke' },
         { tableName: 'Room', columnName: 'hideVideo' },
+        { tableName: 'Room', columnName: 'skipIntro' },
         { tableName: 'Room', columnName: 'skipMode' },
         { tableName: 'Room', columnName: 'skipThreshold' },
         { tableName: 'QueueItem', columnName: 'requesterId' },
@@ -106,6 +108,7 @@ describe('PrismaService schema synchronization', () => {
         { tableName: 'Room', columnName: 'guestSeek' },
         { tableName: 'Room', columnName: 'karaoke' },
         { tableName: 'Room', columnName: 'hideVideo' },
+        { tableName: 'Room', columnName: 'skipIntro' },
         { tableName: 'Room', columnName: 'skipMode' },
         { tableName: 'Room', columnName: 'skipThreshold' },
         { tableName: 'QueueItem', columnName: 'requesterId' },
@@ -133,6 +136,7 @@ describe('PrismaService schema synchronization', () => {
         { tableName: 'Room', columnName: 'guestSeek' },
         { tableName: 'Room', columnName: 'karaoke' },
         { tableName: 'Room', columnName: 'hideVideo' },
+        { tableName: 'Room', columnName: 'skipIntro' },
         { tableName: 'Room', columnName: 'skipMode' },
         { tableName: 'Room', columnName: 'skipThreshold' },
         { tableName: 'QueueItem', columnName: 'requesterId' },

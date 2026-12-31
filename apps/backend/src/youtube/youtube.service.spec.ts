@@ -168,4 +168,55 @@ describe('YoutubeService', () => {
     expect(direct.results[0].playlistId).toBe('PLmix1234567890');
   });
 
+  it('extracts only creator-uploaded manual captions and ignores auto-generated ASR tracks', async () => {
+    const yt = await Innertube.create();
+    (yt.getInfo as jest.Mock).mockResolvedValueOnce({
+      captions: {
+        caption_tracks: [
+          { language_code: 'th', kind: 'asr', base_url: 'https://www.youtube.com/api/timedtext?v=abc&asr=1' },
+          { language_code: 'th', base_url: 'https://www.youtube.com/api/timedtext?v=abc&lang=th' },
+        ],
+      },
+    });
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          events: [
+            { tStartMs: 1489, segs: [{ utf8: 'ต้องนานเท่าไร' }] },
+            { tStartMs: 3000, segs: [{ utf8: '[Music]' }] },
+            { tStartMs: 4874, segs: [{ utf8: 'ท่อนถัดไป' }] },
+          ],
+        }),
+      ),
+    );
+
+    const lines = await service.getManualCaptions('6f5sozKp0R0');
+    expect(lines).toEqual([
+      { at: 1.489, text: 'ต้องนานเท่าไร' },
+      { at: 4.874, text: 'ท่อนถัดไป' },
+    ]);
+    fetchSpy.mockRestore();
+  });
+
+  it('fetches SponsorBlock music_offtopic skip segments and handles 404 gracefully', async () => {
+    const fetchSpy = jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            { segment: [0, 28.5], category: 'music_offtopic' },
+            { segment: [210, 245], category: 'music_offtopic' },
+          ]),
+        ),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 404 }));
+
+    await expect(service.getSkipSegments('6f5sozKp0R0')).resolves.toEqual([
+      { start: 0, end: 28.5, category: 'music_offtopic' },
+      { start: 210, end: 245, category: 'music_offtopic' },
+    ]);
+    await expect(service.getSkipSegments('K4DyBUG242c')).resolves.toEqual([]);
+    fetchSpy.mockRestore();
+  });
+
 });

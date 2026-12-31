@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Prompt } from 'next/font/google';
 import './globals.css';
 import { ThemeProvider } from '@/components/Theme';
@@ -14,6 +14,16 @@ const prompt = Prompt({
 export const metadata: Metadata = {
   title: 'PartyTube - Collaborative YouTube Music & Karaoke Queue',
   description: 'Party hosts open the player on a big screen, guests scan a QR code on their phones to search and add YouTube songs to a live real-time queue.',
+  manifest: '/manifest.webmanifest',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'PartyTube',
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: '#121212',
 };
 
 export default function RootLayout({

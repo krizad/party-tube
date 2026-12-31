@@ -1,3 +1,8 @@
+jest.mock('youtubei.js', () => ({
+  Innertube: { create: jest.fn() },
+  UniversalCache: jest.fn(),
+}));
+
 import { LyricsService, parseSyncedLyrics } from './lyrics.service';
 
 describe('LyricsService', () => {
@@ -72,5 +77,24 @@ describe('LyricsService', () => {
       { at: 5, text: 'ลืมไปแล้วว่าลืมยังไง' },
       { at: 10, text: 'ท่อนถัดไป' },
     ]);
+  });
+
+  it('falls back to YouTube manual captions when LRCLIB has no match', async () => {
+    const mockYoutube = {
+      getManualCaptions: jest.fn().mockResolvedValue([
+        { at: 1.5, text: 'ต้องนานเท่าไร' },
+        { at: 4.9, text: 'ที่เรื่องราวนี้มันถึงจะผ่านพ้นไป' },
+      ]),
+    };
+    const withFallback = new LyricsService(mockYoutube as any);
+    fetchProvider.mockResolvedValue(new Response(JSON.stringify([])));
+
+    await expect(
+      withFallback.getSyncedLyrics('เพลงไทยใหม่', 'ศิลปินไทย', 210, '6f5sozKp0R0'),
+    ).resolves.toEqual([
+      { at: 1.5, text: 'ต้องนานเท่าไร' },
+      { at: 4.9, text: 'ที่เรื่องราวนี้มันถึงจะผ่านพ้นไป' },
+    ]);
+    expect(mockYoutube.getManualCaptions).toHaveBeenCalledWith('6f5sozKp0R0');
   });
 });

@@ -64,3 +64,14 @@ export interface PlaylistImportResponseDto {
   itemCount: number;
   videos: SearchResultItem[];
 }
+
+export interface SkipSegment {
+  start: number;
+  end: number;
+  category: string;
+}
+
+export interface VideoSegmentsResponseDto {
+  videoId: string;
+  segments: SkipSegment[];
+}

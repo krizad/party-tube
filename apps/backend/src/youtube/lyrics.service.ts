@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { LRUCache } from 'lru-cache';
+import { YoutubeService } from './youtube.service';
 
 export interface LyricLine {
   at: number;
@@ -104,24 +105,41 @@ export class LyricsService {
   private readonly cache = new LRUCache<string, LyricLine[]>({ max: 512 });
   private readonly inFlight = new Map<string, Promise<LyricLine[]>>();
 
-  async getSyncedLyrics(title: string, artist: string, duration: number): Promise<LyricLine[]> {
+  constructor(@Optional() private readonly youtubeService?: YoutubeService) {}
+
+  async getSyncedLyrics(title: string, artist: string, duration: number, videoId?: string): Promise<LyricLine[]> {
     if (alternateVersion.test(title) || alternatePerformance.test(title)) return [];
 
     const track = cleanTitle(title);
     const channel = cleanArtist(artist);
     if (!normalize(track)) return [];
-    const key = JSON.stringify([normalize(track), normalize(channel), duration]);
+    const validVideoId = typeof videoId === 'string' && /^[\w-]{11}$/.test(videoId) ? videoId : undefined;
+    const key = JSON.stringify([normalize(track), normalize(channel), duration, validVideoId ?? '']);
     const cached = this.cache.get(key);
     if (cached) return cached;
     const pending = this.inFlight.get(key);
     if (pending) return pending;
 
     const request = this.lookup(track, channel, duration)
+      .then(async (lines) => {
+        if (lines.length > 0) return lines;
+        if (validVideoId && this.youtubeService) {
+          return this.youtubeService.getManualCaptions(validVideoId);
+        }
+        return [];
+      })
       .then((lines) => {
         this.cache.set(key, lines, { ttl: lines.length ? 6 * 60 * 60_000 : 15 * 60_000 });
         return lines;
       })
-      .catch(() => {
+      .catch(async () => {
+        if (validVideoId && this.youtubeService) {
+          const fallback = await this.youtubeService.getManualCaptions(validVideoId).catch(() => []);
+          if (fallback.length > 0) {
+            this.cache.set(key, fallback, { ttl: 6 * 60 * 60_000 });
+            return fallback;
+          }
+        }
         this.cache.set(key, [], { ttl: 60_000 });
         return [];
       })

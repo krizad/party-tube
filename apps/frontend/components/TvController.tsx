@@ -8,6 +8,7 @@ import { formatDuration } from '@/lib/utils';
 
 interface Props {
   device: PlaybackDevice | null | undefined;
+  tvCount?: number;
   track: QueueItem | null;
   connected: boolean;
   isPlaying: boolean;
@@ -18,7 +19,7 @@ interface Props {
   onSkip: () => void;
 }
 
-export function TvController({ device, track, connected, isPlaying, currentTime, duration, onPlayPause, onSeek, onSkip }: Props) {
+export function TvController({ device, tvCount = 0, track, connected, isPlaying, currentTime, duration, onPlayPause, onSeek, onSkip }: Props) {
   const { t } = useTranslation();
   const [previewTime, setPreviewTime] = useState<number>();
   const pendingSeek = useRef<number | null>(null);
@@ -36,7 +37,12 @@ export function TvController({ device, track, connected, isPlaying, currentTime,
     <section className="space-y-4 rounded-2xl border border-party-line bg-party-card p-4 sm:p-5" aria-label={t('remotePlayback')}>
       <div className="flex items-center gap-2 text-sm text-party-soft" role="status">
         <Monitor className="h-4 w-4" aria-hidden="true" />
-        {t(status)}
+        <span>{t(status)}</span>
+        {tvCount > 1 && (
+          <span className="rounded-full bg-party-selected px-2 py-0.5 text-xs font-medium text-party-accent">
+            {t('tvCountBadge', { count: tvCount })}
+          </span>
+        )}
       </div>
       <h2 className="break-words text-lg font-semibold">{track?.title ?? t('waitingTitle')}</h2>
       {track && (

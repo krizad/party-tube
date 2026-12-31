@@ -23,6 +23,7 @@ import type {
 import { getYouTubePlaylist, searchYouTubePlaylists } from '@/lib/api';
 import { useTranslation } from '@/lib/i18n';
 import { toast } from 'sonner';
+import { VoiceSearchButton } from './VoiceSearchButton';
 
 interface YouTubePlaylistSearchProps {
   isHost?: boolean;
@@ -304,22 +305,25 @@ export function YouTubePlaylistSearch({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t('playlistSearchPlaceholder')}
-          className="min-h-12 w-full rounded-xl border border-party-edge bg-party-canvas py-2.5 pl-10 pr-14 text-base font-medium text-party-ink placeholder-party-muted transition-all focus:border-party-accent focus:outline-none"
+          className="min-h-12 w-full rounded-xl border border-party-edge bg-party-canvas py-2.5 pl-10 pr-24 text-base font-medium text-party-ink placeholder-party-muted transition-all focus:border-party-accent focus:outline-none"
         />
 
-        {query && (
-          <button
-            type="button"
-            onClick={() => {
-              setQuery('');
-              setResults([]);
-              setSearched(false);
-            }}
-            className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-xs text-party-muted hover:text-party-ink"
-          >
-            {t('clear')}
-          </button>
-        )}
+        <div className="absolute inset-y-0 right-1.5 flex items-center gap-1">
+          {query && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery('');
+                setResults([]);
+                setSearched(false);
+              }}
+              className="px-2 py-1 text-xs text-party-muted hover:text-party-ink"
+            >
+              {t('clear')}
+            </button>
+          )}
+          <VoiceSearchButton onTranscript={(spoken) => setQuery(spoken)} />
+        </div>
       </div>
 
       {!query.trim() && (

@@ -10,15 +10,31 @@ export class YoutubeController {
   ) {}
 
   @Get('lyrics')
-  async getLyrics(@Query('title') title: string, @Query('artist') artist: string, @Query('duration') duration: string) {
+  async getLyrics(
+    @Query('title') title: string,
+    @Query('artist') artist: string,
+    @Query('duration') duration: string,
+    @Query('videoId') videoId?: string,
+  ) {
     const seconds = Number(duration);
     if (typeof title !== 'string' || !title.trim() || title.length > 250 ||
         typeof artist !== 'string' || artist.length > 200 ||
         typeof duration !== 'string' || !Number.isInteger(seconds) || seconds < 1 || seconds > 1800) {
       throw new BadRequestException('Invalid lyrics lookup');
     }
-    const lines = await this.lyricsService.getSyncedLyrics(title.trim(), artist.trim(), seconds);
+    const cleanVideoId = typeof videoId === 'string' && /^[\w-]{11}$/.test(videoId.trim()) ? videoId.trim() : undefined;
+    const lines = await this.lyricsService.getSyncedLyrics(title.trim(), artist.trim(), seconds, cleanVideoId);
     return { lines };
+  }
+
+  @Get('segments')
+  async getSegments(@Query('videoId') videoId: string) {
+    if (typeof videoId !== 'string' || !/^[\w-]{11}$/.test(videoId.trim())) {
+      throw new BadRequestException('A valid videoId is required');
+    }
+    const cleanId = videoId.trim();
+    const segments = await this.youtubeService.getSkipSegments(cleanId);
+    return { videoId: cleanId, segments };
   }
 
   @Get('search')

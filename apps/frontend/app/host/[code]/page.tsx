@@ -139,6 +139,7 @@ export default function HostPage() {
 
   const tvPath = issuedDisplayToken ? `/display/${encodeURIComponent(roomCode)}#${issuedDisplayToken}` : '';
   const tvLink = tvPath && typeof window !== 'undefined' ? new URL(tvPath, window.location.origin).href : '';
+  const tvCount = members.filter((member) => member.role === 'display').length;
 
   return (
     <div className="min-h-screen bg-party-canvas flex flex-col">
@@ -164,6 +165,7 @@ export default function HostPage() {
               playbackCommand={playbackCommand}
               karaoke={settings.karaoke}
               hideVideo={settings.hideVideo}
+              skipIntro={settings.skipIntro}
               hasNext={queue.length > 0 || Boolean(roomState?.autoDj)}
               nextSinger={queue[0]?.singer || queue[0]?.addedBy}
               onEnded={notifyPlayerEnded}
@@ -175,7 +177,7 @@ export default function HostPage() {
               roomCode={roomCode}
             />
           ) : (
-            <TvController key={currentTrack?.id} track={currentTrack} device={playbackDevice} connected={isConnected}
+            <TvController key={currentTrack?.id} track={currentTrack} device={playbackDevice} tvCount={tvCount} connected={isConnected}
               isPlaying={isPlaying} currentTime={currentTime} duration={duration}
               onPlayPause={() => controlPlayback(isPlaying ? 'paused' : 'playing')} onSeek={seekTrack} onSkip={skipTrack} />
           )}
@@ -198,7 +200,8 @@ export default function HostPage() {
               <button className="secondary" onClick={showQrOnTv}><QrCode size={16} />{t('remoteQR')}</button>}
             <button type="button" onClick={() => setShowTvLink(true)} disabled={!isConnected || !tvPath}
               className="flex min-h-11 items-center gap-2 rounded-xl bg-party-control px-3 text-sm disabled:opacity-50">
-              <Monitor className="h-4 w-4 text-party-soft" aria-hidden="true" /> {t('openTvScreen')}
+              <Monitor className="h-4 w-4 text-party-soft" aria-hidden="true" />
+              {t('openTvScreen')}{tvCount > 0 ? ` (${tvCount})` : ''}
             </button>
             <button
               type="button"
@@ -241,6 +244,8 @@ export default function HostPage() {
             history={history}
             currentTrack={currentTrack}
             isHost={true}
+            fairQueue={settings.fairQueue}
+            onDisableFairQueue={isConnected ? () => updateSettings({ ...settings, fairQueue: false }) : undefined}
             onRemove={isConnected ? removeFromQueue : undefined}
             onSearch={isConnected ? () => setShowSearchModal(true) : undefined}
             blocked={!isConnected}
@@ -306,6 +311,7 @@ export default function HostPage() {
               <Tv className="h-4 w-4 text-party-accent" aria-hidden="true" />
               {t('tvPairCodeLabel')}
             </label>
+            <p className="text-xs text-party-soft">{t('tvMultiHint')}</p>
             <div className="flex gap-2">
               <input
                 id="tv-pair-code"

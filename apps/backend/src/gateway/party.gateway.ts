@@ -116,8 +116,9 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const reservation = this.displayReservations.get(roomCode);
     const reserved = reservation && reservation.until > Date.now();
     const owner = reserved
-      ? members.find((member) => member.role === 'display' &&
+      ? (members.find((member) => member.role === 'display' &&
           this.socketRoomMap.get(member.socketId)?.displaySessionId === reservation.sessionId)
+        ?? members.find((member) => member.role === 'display'))
       : members.find((member) => member.role === 'display') ?? members.find((member) => member.role === 'host');
     if (owner?.role === 'guest' || (!owner && !reserved)) return null;
 
@@ -483,6 +484,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
       guestSeek: room.guestSeek ?? defaultRoomSettings.guestSeek,
       karaoke: room.karaoke ?? defaultRoomSettings.karaoke,
       hideVideo: room.hideVideo ?? defaultRoomSettings.hideVideo,
+      skipIntro: room.skipIntro ?? defaultRoomSettings.skipIntro,
       skipMode: room.skipMode === 'auto' || room.skipMode === 'host' ? room.skipMode : 'off',
       skipThreshold: room.skipThreshold ?? defaultRoomSettings.skipThreshold,
     };
@@ -610,6 +612,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (!settings || ![settings.fairQueue, settings.guestApproval, settings.guestSeek, settings.karaoke]
         .every((value) => typeof value === 'boolean') ||
         (settings.hideVideo !== undefined && typeof settings.hideVideo !== 'boolean') ||
+        (settings.skipIntro !== undefined && typeof settings.skipIntro !== 'boolean') ||
         !['off', 'auto', 'host'].includes(settings.skipMode) ||
         !Number.isInteger(settings.skipThreshold) || settings.skipThreshold < 1 || settings.skipThreshold > 100) {
       client.emit('error:message', { code: 'INVALID_SETTINGS', message: 'Invalid room settings' });
@@ -855,6 +858,12 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
   }
 
+  private getDisplaySocketIds(roomCode: string): string[] {
+    return Array.from(this.roomMembers.get(roomCode)?.values() ?? [])
+      .filter((member) => member.role === 'display')
+      .map((member) => member.socketId);
+  }
+
   @SubscribeMessage('player:control')
   handlePlayerControl(
     @ConnectedSocket() client: Socket,
@@ -865,10 +874,11 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const device = this.getPlaybackDevice(roomCode);
     if (!device?.socketId || typeof payload.trackId !== 'string' ||
         (payload.state !== 'playing' && payload.state !== 'paused')) return;
-    this.server.to(device.socketId).emit('player:control_command', {
-      trackId: payload.trackId,
-      state: payload.state,
-    });
+    const targets = device.role === 'display' ? this.getDisplaySocketIds(roomCode) : [device.socketId];
+    const command = { trackId: payload.trackId, state: payload.state };
+    for (const socketId of targets.length ? targets : [device.socketId]) {
+      this.server.to(socketId).emit('player:control_command', command);
+    }
   }
 
   @SubscribeMessage('player:seek')
@@ -885,14 +895,18 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
         if (!room || room.guestSeek === false) return;
       }
 
-      // Q1 (Option B): Broadcast seek command to Host TV player
+      // Broadcast seek command to all connected TV displays (or Host player when no TV is active)
       const device = this.getPlaybackDevice(roomCode);
       if (!device?.socketId) return;
-      this.server.to(device.socketId).emit('player:seek_command', {
+      const targets = device.role === 'display' ? this.getDisplaySocketIds(roomCode) : [device.socketId];
+      const command = {
         time: payload.time,
         trackId: payload.trackId,
         by: session.nickname,
-      });
+      };
+      for (const socketId of targets.length ? targets : [device.socketId]) {
+        this.server.to(socketId).emit('player:seek_command', command);
+      }
     } catch (err: any) {
       this.logger.error(`Player seek error: ${err.message}`);
     }

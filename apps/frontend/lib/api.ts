@@ -6,6 +6,8 @@ import {
   SearchPlaylistResponseDto,
   PlaylistImportResponseDto,
   SearchSuggestionsResponseDto,
+  SkipSegment,
+  VideoSegmentsResponseDto,
 } from '@partytube/shared-types';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -96,11 +98,23 @@ export interface SyncedLyricLine {
 }
 
 export async function getSyncedLyrics(
-  title: string, artist: string, duration: number, signal: AbortSignal,
+  title: string, artist: string, duration: number, signal: AbortSignal, videoId?: string,
 ): Promise<SyncedLyricLine[]> {
   const params = new URLSearchParams({ title, artist, duration: String(Math.round(duration)) });
+  if (videoId) params.set('videoId', videoId);
   const response = await fetch(apiUrl(`/api/youtube/lyrics?${params}`), { signal });
   if (!response.ok) return [];
   const { lines } = await response.json() as { lines: SyncedLyricLine[] };
   return lines;
+}
+
+export async function getSkipSegments(videoId: string, signal?: AbortSignal): Promise<SkipSegment[]> {
+  try {
+    const response = await fetch(apiUrl(`/api/youtube/segments?videoId=${encodeURIComponent(videoId)}`), { signal });
+    if (!response.ok) return [];
+    const data = await response.json() as VideoSegmentsResponseDto;
+    return Array.isArray(data.segments) ? data.segments : [];
+  } catch {
+    return [];
+  }
 }

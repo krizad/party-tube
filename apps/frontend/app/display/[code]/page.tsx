@@ -51,6 +51,7 @@ export default function DisplayPage() {
 
   const {
     reaction, showTvQr, isConnected, isPlaybackOwner, keepDisplayPlayer, roomState, playbackDevice, playbackCommand, joinError, currentTrack, queue,
+    isPlaying, currentTime,
     settings, notifyPlayerEnded, notifyPlaybackError, sendTimeUpdate, notifyPlayerState,
   } = usePartySocket({
     roomCode: token ? roomCode : '',
@@ -61,7 +62,10 @@ export default function DisplayPage() {
     onSeekCommand,
   });
 
-  const showPlayer = roomState?.displayLeaseRequired ? keepDisplayPlayer : isPlaybackOwner;
+  const isPrimaryDisplay = roomState?.displayLeaseRequired ? keepDisplayPlayer : isPlaybackOwner;
+  const isMirrorDisplay = !isPrimaryDisplay && isConnected && !joinError && playbackDevice?.role === 'display';
+  const showPlayer = isPrimaryDisplay || isMirrorDisplay;
+  const noop = useCallback(() => {}, []);
   const checkpoint = playbackDevice?.checkpoint?.trackId === currentTrack?.id
     ? playbackDevice?.checkpoint : roomState?.playbackDevice?.checkpoint;
 
@@ -138,6 +142,11 @@ export default function DisplayPage() {
           <div className="mr-auto flex items-center gap-2 text-sm font-semibold text-party-soft">
             <Monitor className="h-5 w-5" aria-hidden="true" />
             {t('tvScreen')} <span className="font-mono text-party-ink">{roomCode}</span>
+            {isMirrorDisplay && (
+              <span className="rounded-full bg-party-selected px-2 py-0.5 text-xs text-party-accent">
+                {t('tvMirrorBadge')}
+              </span>
+            )}
           </div>
           {tvKiosk && (
             <Link href="/tv" className="secondary">
@@ -165,10 +174,17 @@ export default function DisplayPage() {
       )}
       {showPlayer ? (
         <HostPlayer ref={playerRef} displayMode kioskMode={tvKiosk} roomCode={roomCode} currentTrack={currentTrack} karaoke={settings.karaoke}
-          hideVideo={settings.hideVideo} title={roomState?.title} reaction={reaction} showQr={showTvQr}
-          hasNext={queue.length > 0 || Boolean(roomState?.autoDj)} nextSinger={queue[0]?.singer || queue[0]?.addedBy} initialPlayback={checkpoint} playbackCommand={playbackCommand}
-          seekRequest={seekRequest} onEnded={notifyPlayerEnded} onError={notifyPlaybackError}
-          onTimeUpdate={sendTimeUpdate} onPlaybackState={notifyPlayerState} />
+          hideVideo={settings.hideVideo} skipIntro={settings.skipIntro}
+          mirrorMode={isMirrorDisplay} syncTime={isMirrorDisplay ? currentTime : undefined} syncPlaying={isMirrorDisplay ? isPlaying : undefined}
+          title={roomState?.title} reaction={reaction} showQr={showTvQr}
+          hasNext={queue.length > 0 || Boolean(roomState?.autoDj)} nextSinger={queue[0]?.singer || queue[0]?.addedBy}
+          initialPlayback={checkpoint ?? (isMirrorDisplay && currentTrack ? { trackId: currentTrack.id, currentTime, isPlaying } : undefined)}
+          playbackCommand={playbackCommand}
+          seekRequest={seekRequest}
+          onEnded={isPrimaryDisplay ? notifyPlayerEnded : noop}
+          onError={isPrimaryDisplay ? notifyPlaybackError : noop}
+          onTimeUpdate={isPrimaryDisplay ? sendTimeUpdate : undefined}
+          onPlaybackState={isPrimaryDisplay ? notifyPlayerState : undefined} />
       ) : (
         <div className="flex min-h-[50vh] flex-col items-center justify-center gap-4 rounded-2xl border border-party-line bg-party-card px-5 text-center text-lg" role="status">
           <p>{t(status)}</p>

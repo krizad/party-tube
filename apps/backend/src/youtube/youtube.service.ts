@@ -6,6 +6,7 @@ import {
   PlaylistSearchItem,
   SearchPlaylistResponseDto,
   SearchResultItem,
+  SkipSegment,
 } from '@partytube/shared-types';
 import * as https from 'node:https';
 
@@ -16,6 +17,8 @@ export class YoutubeService {
   private readonly cache: LRUCache<string, SearchResultItem[]>;
   private readonly playlistSearchCache: LRUCache<string, PlaylistSearchItem[]>;
   private readonly playlistDetailCache: LRUCache<string, PlaylistImportResponseDto>;
+  private readonly captionCache: LRUCache<string, Array<{ at: number; text: string }>>;
+  private readonly segmentCache: LRUCache<string, SkipSegment[]>;
   private readonly suggestionCache: LRUCache<string, string[]>;
 
   constructor() {
@@ -30,6 +33,14 @@ export class YoutubeService {
     this.playlistDetailCache = new LRUCache<string, PlaylistImportResponseDto>({
       max: 200,
       ttl: 1000 * 60 * 15,
+    });
+    this.captionCache = new LRUCache<string, Array<{ at: number; text: string }>>({
+      max: 300,
+      ttl: 1000 * 60 * 60 * 6,
+    });
+    this.segmentCache = new LRUCache<string, SkipSegment[]>({
+      max: 500,
+      ttl: 1000 * 60 * 60 * 6,
     });
     this.suggestionCache = new LRUCache<string, string[]>({
       max: 500,
@@ -544,6 +555,117 @@ export class YoutubeService {
       return recommendations;
     } catch (err: any) {
       this.logger.warn(`Could not get recommendations for video ${videoId}: ${err.message}`);
+      return [];
+    }
+  }
+
+  async getManualCaptions(videoId: string): Promise<Array<{ at: number; text: string }>> {
+    if (!/^[\w-]{11}$/.test(videoId)) return [];
+    const cached = this.captionCache.get(videoId);
+    if (cached) return cached;
+
+    try {
+      const yt = await this.getInnertubeClient();
+      const info = await yt.getInfo(videoId);
+      const tracks: Array<{ language_code?: string; kind?: string; base_url?: string }> =
+        (info as any).captions?.caption_tracks || [];
+      // Strictly use creator-uploaded manual captions (exclude YouTube auto-generated ASR).
+      const manual = tracks.filter(
+        (track) => track && track.kind !== 'asr' && typeof track.base_url === 'string' && track.base_url.startsWith('https://'),
+      );
+      if (manual.length === 0) {
+        this.captionCache.set(videoId, [], { ttl: 1000 * 60 * 30 });
+        return [];
+      }
+
+      const preferred =
+        manual.find((track) => /^th\b/i.test(track.language_code || '')) ||
+        manual.find((track) => /^en\b/i.test(track.language_code || '')) ||
+        manual[0];
+
+      const captionUrl = new URL(preferred.base_url!);
+      captionUrl.searchParams.set('fmt', 'json3');
+      const res = await fetch(captionUrl.toString(), { signal: AbortSignal.timeout(4000) });
+      if (!res.ok) {
+        this.captionCache.set(videoId, [], { ttl: 1000 * 60 * 10 });
+        return [];
+      }
+
+      const payload = await res.json() as {
+        events?: Array<{ tStartMs?: number; segs?: Array<{ utf8?: string }> }>;
+      };
+      const nonLyricNoise = /^[\[(（](?:music|applause|laughter|เสียงดนตรี|ดนตรี|ปรบมือ)[\])）]$/i;
+      const lines: Array<{ at: number; text: string }> = [];
+      for (const event of payload.events || []) {
+        if (typeof event.tStartMs !== 'number' || !Array.isArray(event.segs)) continue;
+        const text = event.segs
+          .map((seg) => seg.utf8 || '')
+          .join('')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (!text || text === '♪' || nonLyricNoise.test(text)) continue;
+        const at = Math.max(0, Math.round(event.tStartMs) / 1000);
+        if (lines.length && lines[lines.length - 1].text === text && Math.abs(lines[lines.length - 1].at - at) < 0.5) {
+          continue;
+        }
+        lines.push({ at, text });
+      }
+
+      this.captionCache.set(videoId, lines, { ttl: lines.length ? 1000 * 60 * 60 * 6 : 1000 * 60 * 30 });
+      return lines;
+    } catch (err: any) {
+      this.logger.warn(`Could not fetch manual captions for ${videoId}: ${err.message}`);
+      this.captionCache.set(videoId, [], { ttl: 1000 * 60 * 5 });
+      return [];
+    }
+  }
+
+  async getSkipSegments(videoId: string): Promise<SkipSegment[]> {
+    if (!/^[\w-]{11}$/.test(videoId)) return [];
+    const cached = this.segmentCache.get(videoId);
+    if (cached) return cached;
+
+    try {
+      const url = new URL('https://sponsor.ajay.app/api/skipSegments');
+      url.searchParams.set('videoID', videoId);
+      url.searchParams.set('categories', JSON.stringify(['music_offtopic']));
+      const res = await fetch(url.toString(), {
+        signal: AbortSignal.timeout(3000),
+        headers: { 'User-Agent': 'PartyTube/1.0' },
+      });
+
+      if (res.status === 404) {
+        this.segmentCache.set(videoId, [], { ttl: 1000 * 60 * 30 });
+        return [];
+      }
+      if (!res.ok) {
+        return [];
+      }
+
+      const raw = await res.json();
+      if (!Array.isArray(raw)) return [];
+      const segments: SkipSegment[] = raw
+        .map((entry: any) => {
+          const pair = entry?.segment;
+          if (!Array.isArray(pair) || pair.length !== 2) return null;
+          const start = Number(pair[0]);
+          const end = Number(pair[1]);
+          if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end - start < 2) {
+            return null;
+          }
+          return {
+            start,
+            end,
+            category: typeof entry.category === 'string' ? entry.category : 'music_offtopic',
+          };
+        })
+        .filter((seg: SkipSegment | null): seg is SkipSegment => seg !== null)
+        .sort((a, b) => a.start - b.start);
+
+      this.segmentCache.set(videoId, segments, { ttl: 1000 * 60 * 60 * 6 });
+      return segments;
+    } catch (err: any) {
+      this.logger.warn(`SponsorBlock lookup failed for ${videoId}: ${err.message}`);
       return [];
     }
   }

@@ -1,11 +1,13 @@
 'use client';
 
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState, useCallback } from 'react';
-import type { PlaybackCheckpoint, PlaybackCommand, QueueItem } from '@partytube/shared-types';
+import type { PlaybackCheckpoint, PlaybackCommand, QueueItem, SkipSegment } from '@partytube/shared-types';
+import confetti from 'canvas-confetti';
 import { JoinCode } from './QRCodeCard';
-import { SkipForward, Minimize } from 'lucide-react';
+import { SkipForward, Minimize, FastForward } from 'lucide-react';
 import { KaraokeLyrics } from './KaraokeLyrics';
 import { AudioVisualizer } from './AudioVisualizer';
+import { getSkipSegments } from '@/lib/api';
 import { formatDuration } from '@/lib/utils';
 import { toast } from 'sonner';
 import { useTranslation } from '@/lib/i18n';
@@ -32,6 +34,10 @@ interface HostPlayerProps {
   hasNext?: boolean;
   karaoke?: boolean;
   hideVideo?: boolean;
+  skipIntro?: boolean;
+  mirrorMode?: boolean;
+  syncTime?: number;
+  syncPlaying?: boolean;
   onEnded: () => void;
   onSkip?: () => void;
   displayMode?: boolean;
@@ -54,6 +60,10 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   hasNext = false,
   karaoke,
   hideVideo = false,
+  skipIntro = true,
+  mirrorMode = false,
+  syncTime,
+  syncPlaying,
   onEnded,
   onSkip,
   displayMode = false,
@@ -72,9 +82,23 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   const playerMount = useRef<HTMLDivElement>(null);
   const playerRef = useRef<any>(null);
   const [cheer, setCheer] = useState<typeof reaction>();
+  const lastConfettiRef = useRef(0);
   useEffect(() => {
     if (!reaction || Date.now() - reaction.id >= 2000) return;
     setCheer(reaction);
+    const now = Date.now();
+    const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (!reducedMotion && now - lastConfettiRef.current >= 3000) {
+      lastConfettiRef.current = now;
+      void confetti({
+        particleCount: 22,
+        spread: 52,
+        startVelocity: 32,
+        origin: { x: 0.86, y: 0.82 },
+        colors: ['#f4bc59', '#fbce84', '#f5f2ea', '#fc9f99', '#84cc9b'],
+        disableForReducedMotion: true,
+      });
+    }
     const timer = setTimeout(() => setCheer(undefined), 2000);
     return () => clearTimeout(timer);
   }, [reaction]);
@@ -92,6 +116,9 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   const [resumeAt, setResumeAt] = useState<number | null>(null);
   const [isApiReady, setIsApiReady] = useState(false);
   const [isPlayerReady, setIsPlayerReady] = useState(false);
+  const [skipNotice, setSkipNotice] = useState<'skippedIntroNotice' | 'skippedOutroNotice' | null>(null);
+  const skipSegmentsRef = useRef<SkipSegment[]>([]);
+  const skippedSegmentsRef = useRef<Set<string>>(new Set());
   const loadedTrackId = useRef<string | null>(null);
   const playback = useRef({ currentTrack, onEnded, onSkip, onError, onPlaybackState, onTimeUpdate, isPlaying, t });
   const trackId = currentTrack?.id;
@@ -201,7 +228,33 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     lastDuration.current = 0;
     retryPosition.current = undefined;
     setPlaybackFailed(false);
+    skipSegmentsRef.current = [];
+    skippedSegmentsRef.current = new Set();
+    setSkipNotice(null);
   }, [trackId]);
+
+  // Fetch SponsorBlock non-music MV intro/outro segments when skipIntro is enabled.
+  useEffect(() => {
+    if (!skipIntro || !videoId) {
+      skipSegmentsRef.current = [];
+      return;
+    }
+    const controller = new AbortController();
+    getSkipSegments(videoId, controller.signal)
+      .then((segments) => {
+        if (!controller.signal.aborted) {
+          skipSegmentsRef.current = segments;
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [skipIntro, videoId]);
+
+  useEffect(() => {
+    if (!skipNotice) return;
+    const timer = setTimeout(() => setSkipNotice(null), 3500);
+    return () => clearTimeout(timer);
+  }, [skipNotice]);
 
   const retryVideo = useCallback(() => {
     const track = playback.current.currentTrack;
@@ -279,6 +332,31 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
         if (!Number.isFinite(position) || position <= 0) return;
         const cur = Math.floor(position);
         const dur = Math.floor(playerRef.current.getDuration() || trackDuration);
+        if (!mirrorMode && skipIntro && skipSegmentsRef.current.length > 0) {
+          const hit = skipSegmentsRef.current.find(
+            (seg) =>
+              position >= seg.start &&
+              position < seg.end - 1.5 &&
+              !skippedSegmentsRef.current.has(`${seg.start}-${seg.end}`),
+          );
+          if (hit) {
+            skippedSegmentsRef.current.add(`${hit.start}-${hit.end}`);
+            const isOutro = dur > 0 && hit.end >= dur - 2;
+            setSkipNotice(isOutro ? 'skippedOutroNotice' : 'skippedIntroNotice');
+            if (isOutro) {
+              setIsPlaying(false);
+              savePosition(loadedTrackId.current, 0);
+              playback.current.onEnded();
+              return;
+            }
+            playerRef.current.seekTo(hit.end, true);
+            lastPosition.current = hit.end;
+            setCurrentTime(Math.floor(hit.end));
+            savePosition(loadedTrackId.current, Math.floor(hit.end));
+            onTimeUpdate?.(Math.floor(hit.end), dur, true, true);
+            return;
+          }
+        }
         lastPosition.current = position;
         setCurrentTime(cur);
         savePosition(loadedTrackId.current, cur);
@@ -291,7 +369,37 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [isPlaying, trackId, trackDuration, onTimeUpdate, savePosition]);
+  }, [isPlaying, trackId, trackDuration, onTimeUpdate, savePosition, skipIntro, mirrorMode]);
+
+  // Secondary/mirror TV displays stay synced to the primary TV timeline and play state.
+  const lastMirrorSeekRef = useRef(0);
+  useEffect(() => {
+    if (!mirrorMode || !isPlayerReady || loadedTrackId.current !== trackId) return;
+    const player = playerRef.current;
+    if (!player) return;
+
+    if (typeof syncPlaying === 'boolean') {
+      const state = player.getPlayerState?.();
+      if (syncPlaying && state !== 1 && state !== 3) {
+        paused.current = false;
+        player.playVideo?.();
+      } else if (!syncPlaying && state === 1) {
+        paused.current = true;
+        player.pauseVideo?.();
+      }
+    }
+
+    if (typeof syncTime === 'number' && Number.isFinite(syncTime) && syncTime >= 0) {
+      const local = player.getCurrentTime?.();
+      const now = Date.now();
+      if (typeof local === 'number' && Number.isFinite(local) && Math.abs(local - syncTime) > 2.5 && now - lastMirrorSeekRef.current >= 4000) {
+        lastMirrorSeekRef.current = now;
+        player.seekTo?.(syncTime, true);
+        lastPosition.current = syncTime;
+        setCurrentTime(Math.floor(syncTime));
+      }
+    }
+  }, [mirrorMode, isPlayerReady, trackId, syncTime, syncPlaying]);
 
   // YouTube Player Initialization
   useEffect(() => {
@@ -558,6 +666,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             <KaraokeLyrics
               key={`stage-${currentTrack.id}`}
               stageMode
+              videoId={currentTrack.videoId}
               title={currentTrack.title}
               artist={currentTrack.channelTitle}
               thumbnailUrl={currentTrack.thumbnailUrl}
@@ -569,6 +678,16 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
               isPlaying={isPlaying}
               readTime={readPlayerTime}
             />
+          )}
+
+          {skipNotice && currentTrack && (
+            <div
+              role="status"
+              className="pointer-events-none absolute bottom-4 left-4 z-[18] inline-flex items-center gap-2 rounded-full border border-party-accent/40 bg-black/80 px-3.5 py-1.5 text-xs font-medium text-party-accent shadow-lg backdrop-blur sm:text-sm"
+            >
+              <FastForward className="h-3.5 w-3.5" aria-hidden="true" />
+              {t(skipNotice)}
+            </div>
           )}
 
           {(!currentTrack || showQr) && (
@@ -662,7 +781,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
         {nextSinger && <span className="truncate text-party-soft">{t('nextSinger', { name: nextSinger })}</span>}
       </div>}
       {karaoke && !hideVideo && currentTrack && (
-        <KaraokeLyrics key={currentTrack.id} title={currentTrack.title} artist={currentTrack.channelTitle}
+        <KaraokeLyrics key={currentTrack.id} videoId={currentTrack.videoId} title={currentTrack.title} artist={currentTrack.channelTitle}
           duration={Math.round(trackDuration || (loadedTrackId.current === trackId ? duration : 0))}
           currentTime={currentTime} isPlaying={isPlaying} readTime={readPlayerTime} />
       )}
