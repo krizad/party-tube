@@ -225,6 +225,7 @@ describe('QueueService', () => {
   });
 
   it('does not let undo exceed the per-identity quota', async () => {
+    mockPrismaService.room.findUnique.mockResolvedValueOnce({ unlimitedQueue: false });
     mockPrismaService.queueItem.count.mockResolvedValueOnce(0).mockResolvedValueOnce(5);
     const song = {
       roomId: 'r', id: 'i', requesterId: 'abc', addedBy: 'A', videoId: 'track', title: 'Test',
@@ -233,6 +234,31 @@ describe('QueueService', () => {
     };
     await expect(service.undoRemoval(song)).rejects.toThrow(BadRequestException);
     expect(mockPrismaService.queueItem.create).not.toHaveBeenCalled();
+  });
+
+  it('bypasses the per-identity quota for addTrack and undoRemoval when unlimitedQueue is enabled', async () => {
+    mockPrismaService.room.findUnique.mockResolvedValueOnce({ unlimitedQueue: true, guestApproval: false, karaoke: false });
+    mockPrismaService.queueItem.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ orderIndex: 9 });
+    mockPrismaService.queueItem.create.mockResolvedValueOnce({ id: 'created' });
+    await service.addTrack('room-1', {
+      videoId: 'dQw4w9WgXcQ', title: 'Unlimited Song', thumbnailUrl: '', channelTitle: 'Artist',
+      durationSeconds: 120, addedBy: 'Guest', requesterId: 'guest-1', isHost: false,
+    });
+    expect(mockPrismaService.queueItem.count).not.toHaveBeenCalled();
+    expect(mockPrismaService.queueItem.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ status: 'PENDING', orderIndex: 10 }),
+    });
+
+    mockPrismaService.room.findUnique.mockResolvedValueOnce({ unlimitedQueue: true });
+    mockPrismaService.queueItem.count.mockResolvedValueOnce(0);
+    const song = {
+      roomId: 'r', id: 'i', requesterId: 'abc', addedBy: 'A', videoId: 'track', title: 'Test',
+      thumbnailUrl: '', channelTitle: '', durationSeconds: 120, singer: null, status: 'PENDING',
+      orderIndex: 1, createdAt: new Date(), playedAt: null, playbackPosition: null, playbackPaused: null,
+    };
+    mockPrismaService.queueItem.create.mockResolvedValueOnce(song);
+    await expect(service.undoRemoval(song)).resolves.toEqual(song);
+    expect(mockPrismaService.queueItem.count).toHaveBeenCalledTimes(1);
   });
 
   it('rejects fractional reorder indices before accessing the database', async () => {

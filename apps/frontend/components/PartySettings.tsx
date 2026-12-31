@@ -17,7 +17,7 @@ interface Props {
 export function PartySettings({ settings, onSave, onTestApplause, onClose }: Props) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState(settings);
-  const basic = ['karaoke', 'hideVideo', 'skipIntro', 'endApplause', 'fairQueue'] as const;
+  const basic = ['karaoke', 'hideVideo', 'skipIntro', 'endApplause', 'fairQueue', 'unlimitedQueue'] as const;
   const permissions = ['guestApproval', 'guestSeek'] as const;
 
   function toggle(key: typeof basic[number] | typeof permissions[number]) {

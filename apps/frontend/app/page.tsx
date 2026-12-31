@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, BookOpen, Mic2, Music2, Radio, Tv, Monitor, X, Loader2, History } from 'lucide-react';
+import { ArrowRight, BookOpen, Infinity as InfinityIcon, Mic2, Music2, Radio, Tv, Monitor, X, Loader2, History } from 'lucide-react';
 import { roomPresets, type RoomPreset } from '@partytube/shared-types';
 import { createRoom, getRoom, RoomUnavailable } from '@/lib/api';
 import { readList, saveList, roomKey, type RecentRoom, normalizeCode, validCode } from '@/lib/party';
@@ -12,7 +12,7 @@ import { Header } from '@/components/Header';
 import { PartyDialog } from '@/components/PartyDialog';
 import { UsageGuide } from '@/components/UsageGuide';
 
-const icons = { friends: Music2, karaoke: Mic2, event: Radio };
+const icons = { friends: Music2, karaoke: Mic2, event: Radio, free: InfinityIcon };
 
 export default function LandingPage() {
   const router = useRouter();

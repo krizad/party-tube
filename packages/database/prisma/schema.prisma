@@ -17,6 +17,7 @@ model Room {
   displaySessionId     String?
   displayLeaseUntil    DateTime?
   fairQueue            Boolean        @default(false)
+  unlimitedQueue       Boolean        @default(false)
   guestApproval        Boolean        @default(false)
   guestSeek            Boolean        @default(false)
   karaoke              Boolean        @default(false)

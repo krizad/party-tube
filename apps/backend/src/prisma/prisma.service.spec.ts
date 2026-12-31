@@ -38,6 +38,7 @@ describe('PrismaService schema synchronization', () => {
       'Room.displaySessionId',
       'Room.displayLeaseUntil',
       'Room.fairQueue',
+      'Room.unlimitedQueue',
       'Room.guestApproval',
       'Room.guestSeek',
       'Room.karaoke',
@@ -52,7 +53,7 @@ describe('PrismaService schema synchronization', () => {
       'QueueItem.playbackPaused',
       'GuestSession.ipHash',
     ]);
-    expect(executeRawUnsafe).toHaveBeenCalledTimes(16);
+    expect(executeRawUnsafe).toHaveBeenCalledTimes(17);
     expect(executeRawUnsafe).toHaveBeenCalledWith(
       'ALTER TABLE `Room` ADD COLUMN `fairQueue` BOOLEAN NOT NULL DEFAULT FALSE',
     );
@@ -75,6 +76,7 @@ describe('PrismaService schema synchronization', () => {
         { tableName: 'Room', columnName: 'displaySessionId' },
         { tableName: 'Room', columnName: 'displayLeaseUntil' },
         { tableName: 'Room', columnName: 'fairQueue' },
+        { tableName: 'Room', columnName: 'unlimitedQueue' },
         { tableName: 'Room', columnName: 'guestApproval' },
         { tableName: 'Room', columnName: 'guestSeek' },
         { tableName: 'Room', columnName: 'karaoke' },
@@ -106,6 +108,7 @@ describe('PrismaService schema synchronization', () => {
       .mockResolvedValueOnce([
         { tableName: 'Room', columnName: 'displaySessionId' },
         { tableName: 'Room', columnName: 'displayLeaseUntil' },
+        { tableName: 'Room', columnName: 'unlimitedQueue' },
         { tableName: 'Room', columnName: 'guestApproval' },
         { tableName: 'Room', columnName: 'guestSeek' },
         { tableName: 'Room', columnName: 'karaoke' },
@@ -135,6 +138,7 @@ describe('PrismaService schema synchronization', () => {
         { tableName: 'Room', columnName: 'displaySessionId' },
         { tableName: 'Room', columnName: 'displayLeaseUntil' },
         { tableName: 'Room', columnName: 'fairQueue' },
+        { tableName: 'Room', columnName: 'unlimitedQueue' },
         { tableName: 'Room', columnName: 'guestApproval' },
         { tableName: 'Room', columnName: 'guestSeek' },
         { tableName: 'Room', columnName: 'karaoke' },

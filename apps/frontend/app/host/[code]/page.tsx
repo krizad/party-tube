@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { useParams, useSearchParams } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { usePartySocket } from '@/hooks/usePartySocket';
 import { Header } from '@/components/Header';
 import Link from 'next/link';
@@ -18,12 +18,13 @@ import { PartyDialog } from '@/components/PartyDialog';
 import { TvController } from '@/components/TvController';
 import { SavedPlaylists } from '@/components/SavedPlaylists';
 import { QrCode, Plus, Settings, ListMusic, ListVideo, Monitor, Copy, Maximize, ChartColumn, Users, Tv, Loader2, Video, VideoOff, Search } from 'lucide-react';
-import { normalizeCode, validCode } from '@/lib/party';
+import { normalizeCode, readList, roomKey, saveList, validCode, type RecentRoom } from '@/lib/party';
 import { toast } from 'sonner';
 import { useTranslation } from '@/lib/i18n';
 
 export default function HostPage() {
   const { t } = useTranslation();
+  const router = useRouter();
   const params = useParams();
   const searchParams = useSearchParams();
   const roomCode = ((params.code as string) || '').toUpperCase();
@@ -60,8 +61,18 @@ export default function HostPage() {
     setRemoteSeekRequest({ time });
   }, []);
 
+  const handleHostDemoted = React.useCallback(({ roomCode: targetCode, to }: { roomCode: string; to: string }) => {
+    const key = 'partytube_host_token_' + targetCode;
+    try { localStorage.removeItem(key); } catch {}
+    try { sessionStorage.removeItem(key); } catch {}
+    const filtered = readList<RecentRoom>(roomKey).filter((item) => !(item.code === targetCode && item.host));
+    saveList(roomKey, filtered);
+    toast.info(t('hostTransferredToast', { name: to }));
+    router.replace('/room/' + encodeURIComponent(targetCode));
+  }, [router, t]);
+
   const {
-    getRecap, pairTv, setCoHost, reaction, setAutoDj, showQrOnTv, testApplauseOnTv, roomState, joinError,
+    getRecap, pairTv, setCoHost, transferHost, reaction, setAutoDj, showQrOnTv, testApplauseOnTv, roomState, joinError,
     isConnected, isPlaybackOwner, playbackDevice, playbackCommand, issuedDisplayToken,
     isPlaying, currentTime, duration, controlPlayback, seekTrack,
     settings, requests, skipVote, updateSettings, decideRequest, restorePlaylist,
@@ -84,6 +95,7 @@ export default function HostPage() {
     role: 'host',
     hostToken: hostToken ?? undefined,
     onSeekCommand: handleSeekCommand,
+    onHostDemoted: handleHostDemoted,
   });
 
   useEffect(() => {
@@ -378,6 +390,7 @@ export default function HostPage() {
       {showMembersModal && (
         <MembersModal
           onGrant={isConnected ? setCoHost : undefined}
+          onTransferHost={isConnected ? transferHost : undefined}
           onClose={() => setShowMembersModal(false)}
           members={members}
         />

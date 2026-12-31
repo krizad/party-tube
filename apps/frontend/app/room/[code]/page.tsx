@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { ListMusic, ListVideo, Search, UserRound, X, Mic2, Loader2 } from 'lucide-react';
 import { guestLimit, reactions, type GetRoomResponseDto, type QueueItem } from '@partytube/shared-types';
@@ -59,7 +59,18 @@ function GuestRoom({ code }: { code: string }) {
     return () => { active = false; };
   }, [code, attempt, storage]);
 
-  const socket = usePartySocket({ roomCode: code, nickname, role: 'guest' });
+  const handleHostTransferred = useCallback(({ roomCode: targetCode, hostToken }: { roomCode: string; hostToken: string }) => {
+    const key = 'partytube_host_token_' + targetCode;
+    try {
+      localStorage.setItem(key, hostToken);
+    } catch {
+      try { sessionStorage.setItem(key, hostToken); } catch {}
+    }
+    toast.success(t('hostReceivedToast'));
+    router.replace('/host/' + encodeURIComponent(targetCode));
+  }, [router, t]);
+
+  const socket = usePartySocket({ roomCode: code, nickname, role: 'guest', onHostTransferred: handleHostTransferred });
   const { me, settings, queue, currentTrack, requests, isConnected, currentTime, duration, skipVote } = socket;
   const owns = (track: QueueItem) => !!me?.requesterId && track.requesterId === me.requesterId;
   const requested = requests.filter(owns);
@@ -67,7 +78,8 @@ function GuestRoom({ code }: { code: string }) {
   const count = requested.length + queue.filter(owns).length;
   const remaining = socket.isPlaying && socket.playbackDevice?.socketId ? duration - currentTime : 0;
   const eta = position < 0 ? null : waitMinutes(queue, position, remaining);
-  const blocked = !isConnected || count >= guestLimit;
+  const unlimited = settings.unlimitedQueue;
+  const blocked = !isConnected || (!unlimited && count >= guestLimit);
   const next = position === 0 ? queue[0].id : '';
   useEffect(() => {
     if (next && next !== notified.current) {
@@ -115,7 +127,7 @@ function GuestRoom({ code }: { code: string }) {
     <main className="guest-shell">
       <div className="flex items-center justify-between gap-2">
         <h1 className="truncate font-semibold">{room.title}</h1>
-        <span className="text-xs shrink-0 text-party-soft">{t('quota', { count, limit: guestLimit })}</span>
+        <span className="text-xs shrink-0 text-party-soft">{unlimited ? t('quotaUnlimited', { count }) : t('quota', { count, limit: guestLimit })}</span>
       </div>
       {currentTrack && <section className="playing">
         <div className="flex justify-between gap-2 items-center text-sm">
@@ -153,7 +165,7 @@ function GuestRoom({ code }: { code: string }) {
       {me?.coHost && <p className="text-party-soft text-sm">{t('cohost')} · {t('cohostHint')}</p>}
       {me?.coHost && <Requests items={requests} decide={socket.decideRequest} disabled={!isConnected} />}
       <div hidden={tab !== 'searchTab'}>
-        {count >= guestLimit && <p className="text-sm mb-2 text-party-bright">{t('limit')}</p>}
+        {!unlimited && count >= guestLimit && <p className="text-sm mb-2 text-party-bright">{t('limit')}</p>}
         <SearchBar firstSong={!currentTrack && !queue.length && !count} karaoke={settings.karaoke} defaultSinger={nickname} needsApproval={settings.guestApproval && !me?.coHost}
           unavailableVideos={new Set(queue.map(item => item.videoId))} requested={new Set(requests.map(item => item.videoId))}
           playing={currentTrack?.videoId} blocked={blocked} playlistBlocked={!isConnected}
@@ -161,7 +173,7 @@ function GuestRoom({ code }: { code: string }) {
           onQueuePlaylist={socket.restorePlaylist} />
       </div>
       <div hidden={tab !== 'playlistTab'}>
-        {count >= guestLimit && <p className="text-sm mb-2 text-party-bright">{t('limit')}</p>}
+        {!unlimited && count >= guestLimit && <p className="text-sm mb-2 text-party-bright">{t('limit')}</p>}
         <YouTubePlaylistSearch
           karaoke={settings.karaoke}
           defaultSinger={nickname}

@@ -435,4 +435,58 @@ describe('PartyGateway room and playback state', () => {
     expect(advanceTrack).not.toHaveBeenCalled();
   });
 
+  it('transfers host ownership to a connected guest without rotating room.hostToken or targeting displays', async () => {
+    const guest = {
+      id: 'guest-1', connected: true, join: jest.fn(), emit: jest.fn(),
+      to: jest.fn().mockReturnValue({ emit: emitToRoom }),
+    } as unknown as Socket;
+    const tv = {
+      id: 'tv-1', connected: true, join: jest.fn(), emit: jest.fn(),
+      to: jest.fn().mockReturnValue({ emit: emitToRoom }),
+    } as unknown as Socket;
+
+    await gateway.handleJoinRoom(socket, {
+      roomCode: room.code, nickname: 'Host', role: 'host', hostToken: room.hostToken,
+    });
+    const displayToken = (socket.emit as jest.Mock).mock.calls.find(([event]) => event === 'host:display_token')?.[1];
+    await gateway.handleJoinRoom(guest, { roomCode: room.code, nickname: 'Mint', role: 'guest' });
+    await gateway.handleJoinRoom(tv, { roomCode: room.code, nickname: 'TV', role: 'display', displayToken, displaySessionId: 'session-tv-1' });
+
+    // Rejects non-host callers
+    await gateway.handleTransferHost(guest, { roomCode: room.code, socketId: socket.id });
+    expect(guest.emit).toHaveBeenCalledWith('error:message', expect.objectContaining({ code: 'UNAUTHORIZED_HOST' }));
+
+    // Ignores attempts to transfer host to a TV display
+    (gateway.server.to as jest.Mock).mockClear();
+    await gateway.handleTransferHost(socket, { roomCode: room.code, socketId: tv.id });
+    expect(emitToRoom).not.toHaveBeenCalledWith('room:host_transferred', expect.anything());
+
+    // Transfers host to the connected guest
+    (gateway.server.to as jest.Mock).mockClear();
+    emitToRoom.mockClear();
+    await gateway.handleTransferHost(socket, { roomCode: room.code, socketId: guest.id });
+    expect(gateway.server.to).toHaveBeenCalledWith(guest.id);
+    expect(emitToRoom).toHaveBeenCalledWith('room:host_transferred', {
+      roomCode: room.code,
+      hostToken: room.hostToken,
+      to: 'Mint',
+    });
+    expect(gateway.server.to).toHaveBeenCalledWith(socket.id);
+    expect(emitToRoom).toHaveBeenCalledWith('room:host_demoted', {
+      roomCode: room.code,
+      to: 'Mint',
+    });
+    expect(emitToRoom).toHaveBeenCalledWith(
+      'room:members',
+      expect.arrayContaining([
+        expect.objectContaining({ socketId: socket.id, role: 'guest', isHost: false }),
+      ]),
+    );
+
+    // Demoted host can no longer run host-only actions
+    (socket.emit as jest.Mock).mockClear();
+    gateway.handleQr(socket, { roomCode: room.code });
+    expect(socket.emit).toHaveBeenCalledWith('error:message', expect.objectContaining({ code: 'UNAUTHORIZED_HOST' }));
+  });
+
 });

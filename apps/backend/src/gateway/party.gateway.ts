@@ -480,6 +480,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private roomSettings(room: Partial<Omit<RoomSettings, 'skipMode'>> & { skipMode?: string }): RoomSettings {
     return {
       fairQueue: room.fairQueue ?? defaultRoomSettings.fairQueue,
+      unlimitedQueue: room.unlimitedQueue ?? defaultRoomSettings.unlimitedQueue,
       guestApproval: room.guestApproval ?? defaultRoomSettings.guestApproval,
       guestSeek: room.guestSeek ?? defaultRoomSettings.guestSeek,
       karaoke: room.karaoke ?? defaultRoomSettings.karaoke,
@@ -517,6 +518,49 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (!members || target?.role !== 'guest') return;
     target.coHost = data.enabled;
     this.server.to('room:' + data.roomCode).emit('room:members', [...members.values()]);
+  }
+
+  @SubscribeMessage('room:transfer_host')
+  async handleTransferHost(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: { roomCode: string; socketId: string },
+  ) {
+    const roomCode = typeof data?.roomCode === 'string' ? data.roomCode.trim().toUpperCase() : '';
+    if (!roomCode || !data?.socketId || !this.requireHostSession(client, roomCode)) return;
+    const members = this.roomMembers.get(roomCode);
+    const target = members?.get(data.socketId);
+    if (!members || !target || target.role !== 'guest') return;
+    try {
+      const room = await this.prisma.room.findUnique({ where: { code: roomCode } });
+      if (!room) return;
+      const previousOwner = this.getPlaybackDevice(roomCode)?.socketId;
+      const demotedHostIds: string[] = [];
+      for (const member of members.values()) {
+        if (member.role === 'host') {
+          member.role = 'guest';
+          member.isHost = false;
+          const session = this.socketRoomMap.get(member.socketId);
+          if (session) session.role = 'guest';
+          demotedHostIds.push(member.socketId);
+        }
+      }
+      this.server.to(target.socketId).emit('room:host_transferred', {
+        roomCode,
+        hostToken: room.hostToken,
+        to: target.nickname,
+      });
+      for (const hostSocketId of demotedHostIds) {
+        this.server.to(hostSocketId).emit('room:host_demoted', {
+          roomCode,
+          to: target.nickname,
+        });
+      }
+      this.broadcastDeviceChange(roomCode, previousOwner);
+      this.server.to('room:' + roomCode).emit('room:members', [...members.values()]);
+    } catch (error) {
+      this.logger.error('Transfer host error', error);
+      client.emit('error:message', { code: 'TRANSFER_HOST_ERROR', message: 'Could not transfer host' });
+    }
   }
 
   @SubscribeMessage('room:reaction')
@@ -622,6 +666,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const settings = payload.settings;
     if (!settings || ![settings.fairQueue, settings.guestApproval, settings.guestSeek, settings.karaoke]
         .every((value) => typeof value === 'boolean') ||
+        (settings.unlimitedQueue !== undefined && typeof settings.unlimitedQueue !== 'boolean') ||
         (settings.hideVideo !== undefined && typeof settings.hideVideo !== 'boolean') ||
         (settings.skipIntro !== undefined && typeof settings.skipIntro !== 'boolean') ||
         (settings.endApplause !== undefined && typeof settings.endApplause !== 'boolean') ||

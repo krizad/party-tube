@@ -93,6 +93,7 @@ export interface RoomState {
 
 export interface RoomSettings {
   fairQueue: boolean;
+  unlimitedQueue: boolean;
   guestApproval: boolean;
   guestSeek: boolean;
   karaoke: boolean;
@@ -105,6 +106,7 @@ export interface RoomSettings {
 
 export const defaultRoomSettings: RoomSettings = {
   fairQueue: false,
+  unlimitedQueue: false,
   guestApproval: false,
   guestSeek: false,
   karaoke: false,
@@ -119,6 +121,7 @@ export const roomPresets = {
   friends: { ...defaultRoomSettings, fairQueue: true, skipMode: 'auto' },
   karaoke: { ...defaultRoomSettings, fairQueue: true, karaoke: true },
   event: { ...defaultRoomSettings, fairQueue: true, guestApproval: true, skipMode: 'host' },
+  free: { ...defaultRoomSettings, fairQueue: false, unlimitedQueue: true, guestApproval: false, skipMode: 'off' },
 } satisfies Record<string, RoomSettings>;
 export type RoomPreset = keyof typeof roomPresets;
 

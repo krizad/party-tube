@@ -252,11 +252,32 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 .tv-code { display: flex; align-items: center; gap: 5cqw; font-size: min(4.5cqw, 6cqh); }
 .tv-code span { font-size: min(7cqw, 13cqh); }
 .tv-code svg { width: min(37cqw, 62cqh); height: auto; border-radius: 5%; }
+.tv-code-compact {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem 0.875rem;
+  border-radius: 0.875rem;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+}
+.tv-code-compact svg {
+  width: clamp(64px, 15cqh, 100px);
+  height: clamp(64px, 15cqh, 100px);
+  border-radius: 0.375rem;
+  flex: none;
+}
+.tv-code-compact span {
+  font-size: clamp(0.95rem, 2.8cqh, 1.35rem);
+}
 .reaction { position: absolute; z-index: 22; bottom: 14%; right: 7%; font-size: 12cqh; pointer-events: none; animation: cheer 2s ease-out forwards; }
+.song-intro-card { animation: song-intro-in 260ms ease-out; }
+@keyframes song-intro-in { from { opacity: 0; transform: scale(.98); } to { opacity: 1; transform: scale(1); } }
 @keyframes cheer { from { transform: scale(.55); } 20% { transform: scale(1.1); } to { transform: translate(-30%, -220%); opacity: 0; } }
 @media(prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
   .reaction { animation: none; }
+  .song-intro-card { animation: none; }
 }
 
 /* Keep status messages readable without a second palette from the toast library. */

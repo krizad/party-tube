@@ -4,7 +4,7 @@ import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState, us
 import type { PlaybackCheckpoint, PlaybackCommand, QueueItem, SkipSegment } from '@partytube/shared-types';
 import confetti from 'canvas-confetti';
 import { JoinCode } from './QRCodeCard';
-import { SkipForward, Minimize, FastForward } from 'lucide-react';
+import { SkipForward, Minimize, FastForward, Search } from 'lucide-react';
 import { KaraokeLyrics } from './KaraokeLyrics';
 import { AudioVisualizer } from './AudioVisualizer';
 import { getSkipSegments } from '@/lib/api';
@@ -88,6 +88,9 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   const playerRef = useRef<any>(null);
   const [cheer, setCheer] = useState<typeof reaction>();
   const [applauseBanner, setApplauseBanner] = useState<string | null>(null);
+  const [introTrack, setIntroTrack] = useState<QueueItem | null>(null);
+  const syncTimeRef = useRef(syncTime);
+  syncTimeRef.current = syncTime;
   const lastConfettiRef = useRef(0);
   useEffect(() => {
     if (!reaction || Date.now() - reaction.id >= 2000) return;
@@ -326,6 +329,28 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     skipSegmentsRef.current = [];
     skippedSegmentsRef.current = new Set();
     setSkipNotice(null);
+  }, [trackId]);
+
+  // Announce the upcoming song title briefly when a new track starts from the beginning.
+  useEffect(() => {
+    const track = playback.current.currentTrack;
+    if (!trackId || !track || track.id !== trackId) {
+      setIntroTrack(null);
+      return;
+    }
+    if (initialCheckpoint.current?.trackId === trackId && initialCheckpoint.current.currentTime >= 3) {
+      setIntroTrack(null);
+      return;
+    }
+    if (mirrorModeRef.current && (syncTimeRef.current ?? 0) >= 3) {
+      setIntroTrack(null);
+      return;
+    }
+    setIntroTrack(track);
+    const timer = setTimeout(() => {
+      setIntroTrack((prev) => (prev?.id === trackId ? null : prev));
+    }, 3500);
+    return () => clearTimeout(timer);
   }, [trackId]);
 
   // Fetch SponsorBlock non-music MV intro/outro segments when skipIntro is enabled.
@@ -801,11 +826,56 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             </div>
           )}
 
-          {(!currentTrack || showQr) && (
-            <div className="waiting-screen">
-              <h2 className="truncate max-w-full font-bold">{title || t('waitingTitle')}</h2>
-              <JoinCode roomCode={roomCode} large />
+          {introTrack && currentTrack && introTrack.id === currentTrack.id && !showQr && !playbackFailed && !autoplayBlocked && resumeAt === null && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="song-intro-card pointer-events-none absolute inset-0 z-[19] flex flex-col items-center justify-center gap-3 bg-party-canvas/95 px-6 text-center backdrop-blur-sm"
+            >
+              {introTrack.thumbnailUrl && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={introTrack.thumbnailUrl}
+                  alt=""
+                  className="h-[clamp(64px,22cqh,150px)] aspect-video rounded-xl border border-party-line object-cover shadow-lg"
+                />
+              )}
+              <p className="text-[clamp(0.75rem,2.2cqh,1.1rem)] font-semibold uppercase tracking-[0.2em] text-party-accent">
+                {t('startingSong')}
+              </p>
+              <h2 className="max-w-[90%] line-clamp-2 text-[clamp(1.2rem,4.2cqw,3rem)] font-bold leading-tight text-party-ink">
+                {introTrack.title}
+              </h2>
+              <p className="max-w-[85%] truncate text-[clamp(0.8rem,2.4cqh,1.25rem)] text-party-soft">
+                {introTrack.channelTitle}
+                {' · '}
+                {karaoke
+                  ? t('sungBy', { name: introTrack.singer || introTrack.addedBy })
+                  : `${t('addedBy')} ${introTrack.addedBy}`}
+              </p>
             </div>
+          )}
+
+          {(!currentTrack || showQr) && (
+            displayMode && !showQr ? (
+              <div className="waiting-screen">
+                <div className="flex flex-col items-center gap-3 max-w-[85%]">
+                  {title && <p className="truncate max-w-full text-sm font-medium text-party-soft sm:text-base">{title}</p>}
+                  <div className="inline-flex items-center gap-3">
+                    <Search className="h-[min(5cqw,5cqh)] w-[min(5cqw,5cqh)] shrink-0 text-party-accent" aria-hidden="true" />
+                    <h2 className="font-bold text-party-ink">{t('tvConnectedStartHint')}</h2>
+                  </div>
+                </div>
+                <div className="absolute bottom-[4cqh] right-[3.5cqw]">
+                  <JoinCode roomCode={roomCode} compact />
+                </div>
+              </div>
+            ) : (
+              <div className="waiting-screen">
+                <h2 className="truncate max-w-full font-bold">{title || t('waitingTitle')}</h2>
+                <JoinCode roomCode={roomCode} large />
+              </div>
+            )
           )}
           {currentTrack && cheer && <span key={cheer.id} className="reaction" aria-hidden="true">{cheer.emoji}</span>}
         </div>

@@ -29,6 +29,8 @@ interface UsePartySocketProps {
   displaySessionId?: string;
   onTrackChange?: (track: QueueItem | null) => void;
   onSeekCommand?: (time: number) => void;
+  onHostTransferred?: (data: { roomCode: string; hostToken: string; to?: string }) => void;
+  onHostDemoted?: (data: { roomCode: string; to: string }) => void;
 }
 
 export function usePartySocket({
@@ -40,6 +42,8 @@ export function usePartySocket({
   displaySessionId,
   onTrackChange,
   onSeekCommand,
+  onHostTransferred,
+  onHostDemoted,
 }: UsePartySocketProps) {
   const { t } = useTranslation();
   const [reaction, setReaction] = useState<{ emoji: string; id: number }>();
@@ -74,6 +78,12 @@ export function usePartySocket({
 
   const onSeekCommandRef = useRef(onSeekCommand);
   onSeekCommandRef.current = onSeekCommand;
+
+  const onHostTransferredRef = useRef(onHostTransferred);
+  onHostTransferredRef.current = onHostTransferred;
+
+  const onHostDemotedRef = useRef(onHostDemoted);
+  onHostDemotedRef.current = onHostDemoted;
 
   const tRef = useRef(t);
   tRef.current = t;
@@ -202,6 +212,14 @@ export function usePartySocket({
 
     socket.on('room:members', (updatedMembers: RoomMember[]) => {
       setMembers(updatedMembers);
+    });
+
+    socket.on('room:host_transferred', (data: { roomCode: string; hostToken: string; to?: string }) => {
+      onHostTransferredRef.current?.(data);
+    });
+
+    socket.on('room:host_demoted', (data: { roomCode: string; to: string }) => {
+      onHostDemotedRef.current?.(data);
     });
 
     socket.on('track:now_playing', (data: { track: QueueItem | null; startedAt: number; isPlaying: boolean }) => {
@@ -447,6 +465,7 @@ export function usePartySocket({
     showQrOnTv: () => sendRoomAction('room:show_qr', {}),
     testApplauseOnTv: () => sendRoomAction('player:test_applause', {}),
     setCoHost: (socketId: string, enabled: boolean) => sendRoomAction('room:cohost', { socketId, enabled }),
+    transferHost: (socketId: string) => sendRoomAction('room:transfer_host', { socketId }),
     setAutoDj: (name: string, tracks: Omit<AddQueueItemPayload, 'roomCode'>[]) =>
       sendRoomAction('room:auto_dj', { name, tracks }),
     joinError,

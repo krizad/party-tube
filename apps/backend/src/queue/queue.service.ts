@@ -132,7 +132,7 @@ export class QueueService {
       }
 
       // 2. Fairness Quota check (Q1 & Q5): Max 5 pending songs per guest (Host exempt)
-      if (!input.isHost) {
+      if (!input.isHost && !room.unlimitedQueue) {
         const pendingCount = await tx.queueItem.count({
           where: {
             roomId,
@@ -265,9 +265,10 @@ export class QueueService {
 
   async undoRemoval(item: Prisma.QueueItemGetPayload<{}>) {
     return this.writeQueue(async (tx) => {
+      const room = await tx.room.findUnique({ where: { id: item.roomId }, select: { unlimitedQueue: true } });
       const where = { roomId: item.roomId, status: { in: OPEN_STATUSES } };
       if (await tx.queueItem.count({ where: { ...where, videoId: item.videoId } }) ||
-          (item.requesterId && await tx.queueItem.count({ where: { ...where, requesterId: item.requesterId } }) >= guestLimit)) {
+          (!room?.unlimitedQueue && item.requesterId && await tx.queueItem.count({ where: { ...where, requesterId: item.requesterId } }) >= guestLimit)) {
         throw new BadRequestException('Cannot restore this track');
       }
       return tx.queueItem.create({ data: item });

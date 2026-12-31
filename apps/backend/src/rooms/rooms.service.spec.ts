@@ -27,15 +27,16 @@ describe('RoomsService', () => {
   });
 
   it.each([
-    ['friends', false, false, 'auto'],
-    ['karaoke', true, false, 'off'],
-    ['event', false, true, 'host'],
-  ] as const)('applies the %s preset on creation', async (preset, karaoke, guestApproval, skipMode) => {
+    ['friends', true, false, false, false, 'auto'],
+    ['karaoke', true, false, true, false, 'off'],
+    ['event', true, false, false, true, 'host'],
+    ['free', false, true, false, false, 'off'],
+  ] as const)('applies the %s preset on creation', async (preset, fairQueue, unlimitedQueue, karaoke, guestApproval, skipMode) => {
     mockPrismaService.room.findUnique.mockResolvedValue(null);
     mockPrismaService.room.create.mockImplementation(({ data }) => Promise.resolve({ ...data, id: 'id' }));
     await service.createRoom('Friday', preset);
     expect(mockPrismaService.room.create).toHaveBeenLastCalledWith({ data: expect.objectContaining({
-      guestSeek: false, fairQueue: true, karaoke, guestApproval, skipMode,
+      guestSeek: false, fairQueue, unlimitedQueue, karaoke, guestApproval, skipMode,
     }) });
   });
 

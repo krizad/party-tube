@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS `Room` (
     `displaySessionId` VARCHAR(191) NULL,
     `displayLeaseUntil` DATETIME(3) NULL,
     `fairQueue` BOOLEAN NOT NULL DEFAULT FALSE,
+    `unlimitedQueue` BOOLEAN NOT NULL DEFAULT FALSE,
     `guestApproval` BOOLEAN NOT NULL DEFAULT FALSE,
     `guestSeek` BOOLEAN NOT NULL DEFAULT FALSE,
     `karaoke` BOOLEAN NOT NULL DEFAULT FALSE,
