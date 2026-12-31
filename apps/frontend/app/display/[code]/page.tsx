@@ -174,7 +174,7 @@ export default function DisplayPage() {
       )}
       {showPlayer ? (
         <HostPlayer ref={playerRef} displayMode kioskMode={tvKiosk} roomCode={roomCode} currentTrack={currentTrack} karaoke={settings.karaoke}
-          hideVideo={settings.hideVideo} skipIntro={settings.skipIntro}
+          hideVideo={settings.hideVideo} skipIntro={settings.skipIntro} endApplause={settings.endApplause}
           mirrorMode={isMirrorDisplay} syncTime={isMirrorDisplay ? currentTime : undefined} syncPlaying={isMirrorDisplay ? isPlaying : undefined}
           title={roomState?.title} reaction={reaction} showQr={showTvQr}
           hasNext={queue.length > 0 || Boolean(roomState?.autoDj)} nextSinger={queue[0]?.singer || queue[0]?.addedBy}

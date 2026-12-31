@@ -1,9 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Volume2 } from 'lucide-react';
 import type { RoomSettings } from '@partytube/shared-types';
 import { useTranslation } from '@/lib/i18n';
+import { playEndApplause, unlockAudio } from '@/lib/soundEffects';
 import { PartyDialog } from './PartyDialog';
 
 interface Props {
@@ -15,10 +16,37 @@ interface Props {
 export function PartySettings({ settings, onSave, onClose }: Props) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState(settings);
-  const basic = ['karaoke', 'hideVideo', 'skipIntro', 'fairQueue'] as const;
+  const basic = ['karaoke', 'hideVideo', 'skipIntro', 'endApplause', 'fairQueue'] as const;
   const permissions = ['guestApproval', 'guestSeek'] as const;
 
   function toggle(key: typeof basic[number] | typeof permissions[number]) {
+    if (key === 'endApplause') {
+      return (
+        <div key={key} className="flex min-h-11 items-center justify-between gap-2 rounded-lg bg-party-control px-3 py-2 text-sm">
+          <label className="flex flex-1 cursor-pointer items-center justify-between gap-3">
+            <span>{t(key)}</span>
+            <input
+              type="checkbox"
+              checked={draft[key]}
+              className="h-5 w-5 shrink-0 accent-party-accent"
+              onChange={(event) => setDraft({ ...draft, [key]: event.target.checked })}
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              unlockAudio();
+              playEndApplause();
+            }}
+            className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-md border border-party-line bg-party-card px-2.5 text-xs font-medium text-party-accent hover:bg-party-hover"
+            title={t('testApplause')}
+          >
+            <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+            {t('testApplause')}
+          </button>
+        </div>
+      );
+    }
     return (
       <label key={key} className="flex min-h-11 cursor-pointer items-center justify-between gap-4 rounded-lg bg-party-control px-3 py-2 text-sm">
         {t(key === 'karaoke' ? 'karaokeMode' : key)}

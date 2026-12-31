@@ -98,6 +98,7 @@ export interface RoomSettings {
   karaoke: boolean;
   hideVideo: boolean;
   skipIntro: boolean;
+  endApplause: boolean;
   skipMode: 'off' | 'auto' | 'host';
   skipThreshold: number;
 }
@@ -109,6 +110,7 @@ export const defaultRoomSettings: RoomSettings = {
   karaoke: false,
   hideVideo: false,
   skipIntro: true,
+  endApplause: true,
   skipMode: 'off',
   skipThreshold: 2,
 };

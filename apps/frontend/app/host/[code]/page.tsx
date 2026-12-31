@@ -166,6 +166,7 @@ export default function HostPage() {
               karaoke={settings.karaoke}
               hideVideo={settings.hideVideo}
               skipIntro={settings.skipIntro}
+              endApplause={settings.endApplause}
               hasNext={queue.length > 0 || Boolean(roomState?.autoDj)}
               nextSinger={queue[0]?.singer || queue[0]?.addedBy}
               onEnded={notifyPlayerEnded}

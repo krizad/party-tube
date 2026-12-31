@@ -22,6 +22,7 @@ model Room {
   karaoke              Boolean        @default(false)
   hideVideo            Boolean        @default(false)
   skipIntro            Boolean        @default(true)
+  endApplause          Boolean        @default(true)
   skipMode             String         @default("off")
   skipThreshold        Int            @default(2)
   createdAt            DateTime       @default(now())

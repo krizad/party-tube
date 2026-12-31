@@ -8,6 +8,7 @@ import { SkipForward, Minimize, FastForward } from 'lucide-react';
 import { KaraokeLyrics } from './KaraokeLyrics';
 import { AudioVisualizer } from './AudioVisualizer';
 import { getSkipSegments } from '@/lib/api';
+import { attachAudioUnlockListeners, playEndApplause, stopEndApplause, unlockAudio } from '@/lib/soundEffects';
 import { formatDuration } from '@/lib/utils';
 import { toast } from 'sonner';
 import { useTranslation } from '@/lib/i18n';
@@ -35,6 +36,7 @@ interface HostPlayerProps {
   karaoke?: boolean;
   hideVideo?: boolean;
   skipIntro?: boolean;
+  endApplause?: boolean;
   mirrorMode?: boolean;
   syncTime?: number;
   syncPlaying?: boolean;
@@ -61,6 +63,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   karaoke,
   hideVideo = false,
   skipIntro = true,
+  endApplause = true,
   mirrorMode = false,
   syncTime,
   syncPlaying,
@@ -82,6 +85,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   const playerMount = useRef<HTMLDivElement>(null);
   const playerRef = useRef<any>(null);
   const [cheer, setCheer] = useState<typeof reaction>();
+  const [applauseBanner, setApplauseBanner] = useState<string | null>(null);
   const lastConfettiRef = useRef(0);
   useEffect(() => {
     if (!reaction || Date.now() - reaction.id >= 2000) return;
@@ -121,12 +125,66 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   const skippedSegmentsRef = useRef<Set<string>>(new Set());
   const loadedTrackId = useRef<string | null>(null);
   const hideVideoRef = useRef(hideVideo);
+  const endApplauseRef = useRef(endApplause);
+  const mirrorModeRef = useRef(mirrorMode);
+  const kioskModeRef = useRef(kioskMode);
+  const celebratedTrackIdRef = useRef<string | null>(null);
   const lastSavedAtRef = useRef(0);
   const playback = useRef({ currentTrack, onEnded, onSkip, onError, onPlaybackState, onTimeUpdate, isPlaying, t });
   const trackId = currentTrack?.id;
   const videoId = currentTrack?.videoId;
   const trackDuration = currentTrack?.durationSeconds ?? 0;
   const readPlayerTime = useCallback(() => playerRef.current?.getCurrentTime?.(), []);
+
+  useEffect(() => {
+    endApplauseRef.current = endApplause;
+    mirrorModeRef.current = mirrorMode;
+    kioskModeRef.current = kioskMode;
+  }, [endApplause, mirrorMode, kioskMode]);
+
+  useEffect(() => {
+    const detach = attachAudioUnlockListeners();
+    return () => {
+      detach();
+      stopEndApplause();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!applauseBanner) return;
+    const timer = setTimeout(() => setApplauseBanner(null), 3400);
+    return () => clearTimeout(timer);
+  }, [applauseBanner]);
+
+  const triggerEndApplause = useCallback((track: QueueItem | null) => {
+    if (!endApplauseRef.current || mirrorModeRef.current || !track) return;
+    if (celebratedTrackIdRef.current === track.id) return;
+    const durationSec = lastDuration.current || track.durationSeconds || 0;
+    const playedEnough = lastPosition.current >= 10 || (durationSec > 0 && durationSec <= 15);
+    if (!playedEnough) return;
+
+    celebratedTrackIdRef.current = track.id;
+    playEndApplause();
+
+    const singerName = (track.singer || track.addedBy || '').trim();
+    const displayName = singerName && !['Host (TV)', 'Auto DJ'].includes(singerName) ? singerName : '';
+    const latestT = playback.current.t;
+    setApplauseBanner(
+      displayName ? latestT('applauseBanner', { name: displayName }) : latestT('applauseBannerGeneric'),
+    );
+
+    const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (!kioskModeRef.current && !reducedMotion) {
+      void confetti({
+        particleCount: 36,
+        spread: 72,
+        startVelocity: 36,
+        origin: { x: 0.5, y: 0.78 },
+        colors: ['#f4bc59', '#fbce84', '#f5f2ea', '#fc9f99', '#84cc9b'],
+        disableForReducedMotion: true,
+      });
+    }
+  }, []);
 
   useEffect(() => {
     initialCheckpoint.current = initialPlayback;
@@ -371,6 +429,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             if (isOutro) {
               setIsPlaying(false);
               savePosition(loadedTrackId.current, 0, true);
+              triggerEndApplause(playback.current.currentTrack);
               playback.current.onEnded();
               return;
             }
@@ -396,7 +455,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [isPlaying, trackId, trackDuration, onTimeUpdate, savePosition, skipIntro, mirrorMode]);
+  }, [isPlaying, trackId, trackDuration, onTimeUpdate, savePosition, skipIntro, mirrorMode, triggerEndApplause]);
 
   // Secondary/mirror TV displays stay synced to the primary TV timeline and play state.
   const lastMirrorSeekRef = useRef(0);
@@ -514,6 +573,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             if (event.data === 0) {
               setIsPlaying(false);
               savePosition(loadedTrackId.current, 0, true);
+              triggerEndApplause(latest.currentTrack);
               latest.onEnded();
             } else if (event.data === 1) {
               paused.current = false;
@@ -564,7 +624,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
         console.error('Error loading video by ID:', err);
       }
     }
-  }, [trackId, videoId, isApiReady, isPlayerReady, checkpointKey, savePosition, displayMode, recoverPlayback]);
+  }, [trackId, videoId, isApiReady, isPlayerReady, checkpointKey, savePosition, displayMode, recoverPlayback, triggerEndApplause]);
 
   useEffect(() => {
     if (isPlayerReady && seekRequest && loadedTrackId.current !== null) {
@@ -645,6 +705,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   }, [autoplayBlocked]);
 
   const play = useCallback(() => {
+    unlockAudio();
     const player = playerRef.current;
     if (!player || !loadedTrackId.current) return;
     setResumeAt(null);
@@ -717,6 +778,17 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             </div>
           )}
 
+          {applauseBanner && (
+            <div
+              role="status"
+              className="pointer-events-none absolute bottom-5 left-1/2 z-[19] -translate-x-1/2 inline-flex max-w-[90%] items-center gap-2 rounded-full border border-party-accent/60 bg-black/85 px-5 py-2 text-sm font-semibold text-party-accent shadow-xl backdrop-blur sm:text-base"
+            >
+              <span aria-hidden="true">👏</span>
+              <span className="truncate">{applauseBanner}</span>
+              <span aria-hidden="true">🎉</span>
+            </div>
+          )}
+
           {(!currentTrack || showQr) && (
             <div className="waiting-screen">
               <h2 className="truncate max-w-full font-bold">{title || t('waitingTitle')}</h2>
@@ -742,7 +814,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
 
         {!playbackFailed && autoplayBlocked && currentTrack && (
           <div className="absolute inset-0 z-20 grid place-items-center bg-black/70 p-4">
-            <button ref={autoplayBtnRef} type="button" onClick={() => playerRef.current?.playVideo()}
+            <button ref={autoplayBtnRef} type="button" onClick={() => { unlockAudio(); playerRef.current?.playVideo(); }}
               className="primary">
               {t('startTvPlayback')}
             </button>
