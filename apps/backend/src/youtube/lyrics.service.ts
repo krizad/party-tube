@@ -14,26 +14,74 @@ interface LyricsRecord {
   syncedLyrics?: string | null;
 }
 
-const decoration = String.raw`(?:official(?:\s+(?:music\s+video|video|mv|audio|visualizer))?|music\s+video|lyrics?(?:\s+video)?|visuali[sz]er|mv(?:\s+official)?|เนื้อเพลง|มิวสิควิดีโอ)`;
-const bracketDecoration = new RegExp(`^${decoration}$`, 'iu');
+const decoration = String.raw`(?:official(?:\s+(?:music\s+video|lyric(?:s)?\s+video|video|mv|audio|visualizer))?|music\s+video|lyric(?:s)?(?:\s+video)?|visuali[sz]er|mv(?:\s+official)?|full\s+(?:song|audio|mv)|4k|hd|audio|เนื้อเพลง|มิวสิควิดีโอ|ออฟฟิเชียล)`;
+const bracketDecoration = new RegExp(`^(?:${decoration}|prod\\.?\\s+by\\b.*)$`, 'iu');
 const trailingDecoration = new RegExp(String.raw`(?:\s+[-–—|]\s*|\s+)${decoration}$`, 'iu');
+const featuringTag = /\s*(?:[\[(【「]\s*(?:feat\.?|ft\.?|featuring)\b[^\])】」]*[\])】」]|\b(?:feat\.?|ft\.?|featuring)\s+.+$)/iu;
+const parenthetical = /\s*[\[(【「]([^\])】」]+)[\])】」]/gu;
 const alternateVersion = /\b(?:karaoke|instrumental|remix|mashup|slowed|nightcore|sped\s+up)\b|คาราโอเกะ|ดนตรีล้วน/iu;
 const alternatePerformance = /[\[(【「][^\])】」]*\b(?:live|cover|acoustic)\b[^\])】」]*[\])】」]|\s[-–—|]\s(?:live(?:\s+at\b.*)?|cover|acoustic)\s*$/iu;
+
+const MAX_DURATION_DIFF_SECONDS = 8;
 
 function normalize(value: string): string {
   return value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 }
 
 function cleanTitle(title: string): string {
-  return title
-    .replace(/\s*[\[(【「]([^\])】」]+)[\])】」]/gu, (part, content: string) =>
+  let cleaned = title
+    .replace(parenthetical, (part, content: string) =>
       bracketDecoration.test(content.trim()) ? '' : part)
-    .replace(trailingDecoration, '')
+    .trim();
+  // Strip repeated trailing decorations like " - Official MV | 4K"
+  for (let i = 0; i < 3; i++) {
+    const next = cleaned.replace(trailingDecoration, '').trim();
+    if (next === cleaned) break;
+    cleaned = next;
+  }
+  return cleaned;
+}
+
+function stripSubtitles(value: string): string {
+  return value
+    .replace(featuringTag, '')
+    .replace(parenthetical, '')
     .trim();
 }
 
 function cleanArtist(artist: string): string {
-  return artist.replace(/\s*[-–—]\s*topic$/iu, '').replace(/VEVO$/u, '').trim();
+  return artist
+    .replace(/\s*[-–—]\s*topic$/iu, '')
+    .replace(/\s*official$/iu, '')
+    .replace(/VEVO$/u, '')
+    .trim();
+}
+
+function primaryArtists(artist: string): string[] {
+  return artist
+    .split(/\s*(?:,|&|\/|\bx\b|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b)\s*/iu)
+    .map(normalize)
+    .filter(Boolean);
+}
+
+function artistMatches(recordArtist: string, queryArtist: string): boolean {
+  const normRecord = normalize(recordArtist);
+  const normQuery = normalize(queryArtist);
+  if (!normRecord || !normQuery) return false;
+  if (normRecord === normQuery) return true;
+  const recordParts = primaryArtists(recordArtist);
+  const queryParts = primaryArtists(queryArtist);
+  return recordParts.some((part) => queryParts.includes(part));
+}
+
+function titleMatches(recordTrack: string, queryTitle: string): boolean {
+  const normRecord = normalize(recordTrack);
+  const normQuery = normalize(queryTitle);
+  if (!normRecord || !normQuery) return false;
+  if (normRecord === normQuery) return true;
+  const strippedRecord = normalize(stripSubtitles(recordTrack));
+  const strippedQuery = normalize(stripSubtitles(queryTitle));
+  return Boolean(strippedRecord && strippedQuery && strippedRecord === strippedQuery);
 }
 
 export function parseSyncedLyrics(value: string): LyricLine[] {
@@ -82,19 +130,58 @@ export class LyricsService {
     return request;
   }
 
-  private async lookup(title: string, channel: string, duration: number): Promise<LyricLine[]> {
-    const parts = title.split(/\s+(?:[-–—]|\|)\s+/u);
-    const queries = parts.length === 2
+  private buildQueries(title: string, channel: string): Array<{ title: string; artist: string }> {
+    const rawParts = title
+      .split(/\s+(?:[-–—]|\|)\s+/u)
+      .map((part) => cleanTitle(part))
+      .filter((part) => Boolean(normalize(part)) && !bracketDecoration.test(part.trim()));
+
+    // Drop trailing channel/label name when titles look like "Song - Artist | Record Label"
+    const normChannel = normalize(channel);
+    const parts = rawParts.length >= 3 && normChannel && normalize(rawParts[rawParts.length - 1]) === normChannel
+      ? rawParts.slice(0, -1)
+      : rawParts;
+
+    const base: Array<{ title: string; artist: string }> = parts.length === 2
       ? [
           { title: parts[1], artist: parts[0] },
           { title: parts[0], artist: parts[1] },
         ]
-      : [{ title, artist: channel }];
-    if (normalize(queries[1]?.artist ?? '') === normalize(channel)) queries.reverse();
+      : [{ title: parts[0] ?? title, artist: channel }];
 
-    const signal = AbortSignal.timeout(4500);
+    if (base.length === 2 && normChannel && artistMatches(base[1].artist, channel)) {
+      base.reverse();
+    }
+
+    const seen = new Set<string>();
+    const expanded: Array<{ title: string; artist: string }> = [];
+    const pushUnique = (q: { title: string; artist: string }) => {
+      const k = `${normalize(q.title)}::${normalize(q.artist)}`;
+      if (!normalize(q.title) || !normalize(q.artist) || seen.has(k)) return;
+      seen.add(k);
+      expanded.push(q);
+    };
+
+    for (const q of base) {
+      pushUnique(q);
+      const strippedTitle = stripSubtitles(q.title);
+      const primaryArtist = q.artist.replace(featuringTag, '').trim();
+      if (strippedTitle && strippedTitle !== q.title) {
+        pushUnique({ title: strippedTitle, artist: primaryArtist || q.artist });
+      }
+      if (primaryArtist && primaryArtist !== q.artist) {
+        pushUnique({ title: strippedTitle || q.title, artist: primaryArtist });
+      }
+    }
+
+    return expanded;
+  }
+
+  private async lookup(title: string, channel: string, duration: number): Promise<LyricLine[]> {
+    const queries = this.buildQueries(title, channel);
+    const signal = AbortSignal.timeout(5000);
+
     for (const query of queries) {
-      if (!normalize(query.title) || !normalize(query.artist)) continue;
       const url = new URL('https://lrclib.net/api/search');
       url.searchParams.set('track_name', query.title);
       url.searchParams.set('artist_name', query.artist);
@@ -105,13 +192,18 @@ export class LyricsService {
 
       const matches = records.filter((record) =>
         record && !record.instrumental &&
-        typeof record.trackName === 'string' && normalize(record.trackName) === normalize(query.title) &&
-        typeof record.artistName === 'string' && normalize(record.artistName) === normalize(query.artist) &&
-        typeof record.duration === 'number' && Math.abs(record.duration - duration) <= 2 &&
+        typeof record.trackName === 'string' && titleMatches(record.trackName, query.title) &&
+        typeof record.artistName === 'string' && artistMatches(record.artistName, query.artist) &&
+        typeof record.duration === 'number' && Math.abs(record.duration - duration) <= MAX_DURATION_DIFF_SECONDS &&
         typeof record.syncedLyrics === 'string' && record.syncedLyrics.length <= 50_000)
-        .sort((a, b) => Math.abs(a.duration! - duration) - Math.abs(b.duration! - duration));
+        .sort((a, b) => {
+          const exactA = normalize(a.trackName!) === normalize(query.title) && normalize(a.artistName!) === normalize(query.artist) ? 0 : 1;
+          const exactB = normalize(b.trackName!) === normalize(query.title) && normalize(b.artistName!) === normalize(query.artist) ? 0 : 1;
+          if (exactA !== exactB) return exactA - exactB;
+          return Math.abs(a.duration! - duration) - Math.abs(b.duration! - duration);
+        });
       for (const match of matches) {
-        const lines = parseSyncedLyrics(match.syncedLyrics!).filter((line) => line.at <= duration + 1);
+        const lines = parseSyncedLyrics(match.syncedLyrics!).filter((line) => line.at <= duration + MAX_DURATION_DIFF_SECONDS);
         if (lines.some((line) => line.text)) return lines;
       }
     }

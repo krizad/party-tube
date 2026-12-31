@@ -50,4 +50,27 @@ describe('LyricsService', () => {
     await expect(service.getSyncedLyrics('ทดสอบ (คาราโอเกะ)', 'ศิลปิน', 180)).resolves.toEqual([]);
     expect(fetchProvider).toHaveBeenCalledTimes(1);
   });
+
+  it('matches Thai MV titles with English subtitles, record labels, and intro duration offsets', async () => {
+    const thaiRecord = {
+      trackName: 'ลืมไปแล้วว่าลืมยังไง',
+      artistName: 'Jeff Satur',
+      duration: 242,
+      syncedLyrics: '[00:05.00]ลืมไปแล้วว่าลืมยังไง\n[00:10.00]ท่อนถัดไป',
+    };
+    fetchProvider
+      .mockResolvedValueOnce(new Response(JSON.stringify([])))
+      .mockResolvedValueOnce(new Response(JSON.stringify([thaiRecord])));
+
+    await expect(
+      service.getSyncedLyrics(
+        'ลืมไปแล้วว่าลืมยังไง (Fade) - Jeff Satur | Official MV | Wayfer Records',
+        'Wayfer Records',
+        248,
+      ),
+    ).resolves.toEqual([
+      { at: 5, text: 'ลืมไปแล้วว่าลืมยังไง' },
+      { at: 10, text: 'ท่อนถัดไป' },
+    ]);
+  });
 });

@@ -532,7 +532,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   useImperativeHandle(ref, () => ({ toggleFullscreen, togglePlayPause, play, pause }), [toggleFullscreen, togglePlayPause, play, pause]);
 
   return (
-    <div ref={containerRef} className={`stage min-w-0 ${expanded ? 'expanded' : ''} ${displayMode ? 'tv-stage' : ''} ${karaoke ? 'singing' : ''}`}>
+    <div ref={containerRef} className={`stage min-w-0 ${expanded ? 'expanded' : ''} ${displayMode ? 'tv-stage' : ''} ${kioskMode ? 'kiosk' : ''} ${karaoke ? 'singing' : ''}`}>
       <button className="exit-stage icon-btn" aria-label={t('close')} onClick={toggleFullscreen}><Minimize size={19} /></button>
       <div
         onMouseMove={resetControlsTimer}
@@ -543,8 +543,8 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             setShowControls(false);
           }
         }}
-        className={`stage-video relative flex flex-col w-full aspect-video ${
-          kioskMode ? 'max-h-[100dvh] rounded-none border-0' : displayMode ? 'max-h-[calc(100dvh-5rem)] rounded-2xl border border-party-line' : 'max-h-[70vh] rounded-2xl border border-party-line'
+        className={`stage-video relative flex flex-col w-full ${
+          kioskMode ? 'flex-1 min-h-0 rounded-none border-0' : displayMode ? 'aspect-video max-h-[calc(100dvh-5rem)] rounded-2xl border border-party-line' : 'aspect-video max-h-[70vh] rounded-2xl border border-party-line'
         } bg-black overflow-hidden group transition-all duration-300`}
       >
         <div className="w-full h-full relative">

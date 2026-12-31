@@ -31,7 +31,14 @@ interface SearchBarProps {
 
 export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, karaoke, focusOnOpen, defaultSinger, needsApproval, unavailableVideos, requested, playing, blocked, firstSong }) => {
   const { t } = useTranslation();
-  const [filter, setFilter] = useState<'all' | 'original' | 'karaoke' | 'lyrics'>('all');
+  const [filter, setFilter] = useState<'all' | 'original' | 'karaoke' | 'lyrics'>(karaoke ? 'karaoke' : 'all');
+  const prevKaraoke = useRef(karaoke);
+  useEffect(() => {
+    if (prevKaraoke.current !== karaoke) {
+      prevKaraoke.current = karaoke;
+      setFilter(karaoke ? 'karaoke' : 'all');
+    }
+  }, [karaoke]);
   const [singer, setSinger] = useState<string>();
   const singerName = singer ?? defaultSinger ?? '';
   const [favorites, setFavorites] = useState<SearchResultItem[]>([]);
@@ -190,18 +197,32 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, karaoke, focusO
       </div>
 
       {karaoke && (
-        <div className="grid grid-cols-2 gap-2 mt-2">
-          <select aria-label={t('searchFilter')} value={filter}
-            onChange={(event) => setFilter(event.target.value as typeof filter)}
-            className="field min-w-0">
-            <option value="all">{t('allSearchFilter')}</option>
-            <option value="original">{t('originalFilter')}</option>
-            <option value="karaoke">{t('karaokeSearchTerm')}</option>
-            <option value="lyrics">{t('lyricsSearchTerm')}</option>
-          </select>
+        <div className="mt-2 space-y-2">
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('searchFilter')}>
+            {([
+              ['karaoke', 'karaokeSearchTerm'],
+              ['all', 'allSearchFilter'],
+              ['original', 'originalFilter'],
+              ['lyrics', 'lyricsSearchTerm'],
+            ] as const).map(([key, labelKey]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={filter === key}
+                onClick={() => setFilter(key)}
+                className={`min-h-9 rounded-lg border px-3 py-1 text-xs font-medium transition-colors ${
+                  filter === key
+                    ? 'border-party-accent bg-party-selected text-party-accent'
+                    : 'border-party-line bg-party-control text-party-soft hover:text-party-ink'
+                }`}
+              >
+                {t(labelKey)}
+              </button>
+            ))}
+          </div>
           <input aria-label={t('singerName')} placeholder={t('optionalSinger')} value={singerName} maxLength={60}
             onChange={(event) => setSinger(event.target.value)}
-            className="field min-w-0" />
+            className="field min-w-0 py-2 text-sm" />
         </div>
       )}
 

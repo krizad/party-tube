@@ -229,6 +229,12 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 .stage:is(:fullscreen, .expanded) section { margin: 0; border: none; border-radius: 0; }
 .stage:is(:fullscreen, .expanded) section p:first-child { font-size: clamp(1.15rem, 4.5vh, 4.5rem); line-height: 1.4; }
 .stage:is(:fullscreen, .expanded) section p + p { font-size: clamp(1rem, 3.3vh, 3.5rem); }
+.stage.kiosk { height: 100dvh; overflow: hidden; }
+.stage.kiosk .stage-video { flex: 1 1 0%; min-height: 0; max-height: none; }
+.stage.kiosk .singers { padding: .35rem 1rem; font-size: clamp(.85rem, 2.5dvh, 1.35rem); }
+.stage.kiosk section { margin: 0; border-inline: 0; border-bottom: 0; border-radius: 0; padding-block: clamp(.45rem, 1.5dvh, 1rem); }
+.stage.kiosk section p:first-child { font-size: clamp(1.15rem, 4.4dvh, 3rem); line-height: 1.35; }
+.stage.kiosk section p + p { font-size: clamp(.95rem, 3dvh, 2rem); }
 .stage .exit-stage { display: none; }
 .stage:is(:fullscreen, .expanded) .exit-stage { display: grid; position: absolute; z-index: 31; top: 12px; right: 12px; background: #0009; color: white; }
 .stage:is(:fullscreen, .expanded) .stage-video .pointer-events-none { padding-right: 4rem; }
