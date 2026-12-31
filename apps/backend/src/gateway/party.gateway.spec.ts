@@ -489,4 +489,120 @@ describe('PartyGateway room and playback state', () => {
     expect(socket.emit).toHaveBeenCalledWith('error:message', expect.objectContaining({ code: 'UNAUTHORIZED_HOST' }));
   });
 
+  it('replays pending host transfer when the target guest reconnects and clears it once host joins', async () => {
+    const guestKey = 'a'.repeat(48);
+    const guest = {
+      id: 'guest-1', connected: true, join: jest.fn(), emit: jest.fn(),
+      to: jest.fn().mockReturnValue({ emit: emitToRoom }),
+    } as unknown as Socket;
+    const guestRejoined = {
+      id: 'guest-2', connected: true, join: jest.fn(), emit: jest.fn(),
+      to: jest.fn().mockReturnValue({ emit: emitToRoom }),
+    } as unknown as Socket;
+    const newHost = {
+      id: 'host-2', connected: true, join: jest.fn(), emit: jest.fn(),
+      to: jest.fn().mockReturnValue({ emit: emitToRoom }),
+    } as unknown as Socket;
+    const guestAfterClear = {
+      id: 'guest-3', connected: true, join: jest.fn(), emit: jest.fn(),
+      to: jest.fn().mockReturnValue({ emit: emitToRoom }),
+    } as unknown as Socket;
+
+    await gateway.handleJoinRoom(socket, {
+      roomCode: room.code, nickname: 'Host', role: 'host', hostToken: room.hostToken,
+    });
+    await gateway.handleJoinRoom(guest, { roomCode: room.code, nickname: 'Mint', role: 'guest', guestKey });
+
+    await gateway.handleTransferHost(socket, { roomCode: room.code, socketId: guest.id });
+    await gateway.handleDisconnect(guest);
+    await gateway.handleDisconnect(socket);
+
+    // Target guest reconnects before completing promotion -> replay event
+    await gateway.handleJoinRoom(guestRejoined, { roomCode: room.code, nickname: 'Mint', role: 'guest', guestKey });
+    expect(guestRejoined.emit).toHaveBeenCalledWith('room:host_transferred', {
+      roomCode: room.code,
+      hostToken: room.hostToken,
+      to: 'Mint',
+    });
+
+    // Once the new host joins with hostToken, pending transfer is cleared
+    await gateway.handleJoinRoom(newHost, {
+      roomCode: room.code, nickname: 'Host', role: 'host', hostToken: room.hostToken,
+    });
+    await gateway.handleJoinRoom(guestAfterClear, { roomCode: room.code, nickname: 'Mint', role: 'guest', guestKey });
+    expect(guestAfterClear.emit).not.toHaveBeenCalledWith('room:host_transferred', expect.anything());
+  });
+
+  it('auto-promotes the first guest when a TV display is connected and never makes the TV host', async () => {
+    await gateway.handleJoinRoom(socket, {
+      roomCode: room.code, nickname: 'TempHost', role: 'host', hostToken: room.hostToken,
+    });
+    const displayToken = (socket.emit as jest.Mock).mock.calls.find(([event]) => event === 'host:display_token')?.[1];
+    await gateway.handleDisconnect(socket);
+
+    // Case A: TV connects first, then two guests join -> only the first guest becomes host
+    const tv1 = {
+      id: 'tv-auto-1', connected: true, join: jest.fn(), emit: jest.fn(),
+      to: jest.fn().mockReturnValue({ emit: emitToRoom }),
+    } as unknown as Socket;
+    const guest1 = {
+      id: 'guest-auto-1', connected: true, join: jest.fn(), emit: jest.fn(),
+      to: jest.fn().mockReturnValue({ emit: emitToRoom }),
+    } as unknown as Socket;
+    const guest2 = {
+      id: 'guest-auto-2', connected: true, join: jest.fn(), emit: jest.fn(),
+      to: jest.fn().mockReturnValue({ emit: emitToRoom }),
+    } as unknown as Socket;
+
+    await gateway.handleJoinRoom(tv1, { roomCode: room.code, nickname: 'TV', role: 'display', displayToken, displaySessionId: 'session-auto-1' });
+    expect(tv1.emit).not.toHaveBeenCalledWith('room:host_transferred', expect.anything());
+    const stateAfterTv = (tv1.emit as jest.Mock).mock.calls.find(([event]) => event === 'room:state')?.[1];
+    expect(stateAfterTv?.members).toEqual(
+      expect.arrayContaining([expect.objectContaining({ socketId: tv1.id, role: 'display', isHost: false })]),
+    );
+
+    await gateway.handleJoinRoom(guest1, { roomCode: room.code, nickname: 'Beam', role: 'guest', guestKey: 'b'.repeat(48) });
+    expect(guest1.emit).toHaveBeenCalledWith('room:host_transferred', {
+      roomCode: room.code,
+      hostToken: room.hostToken,
+      to: 'Beam',
+    });
+
+    await gateway.handleJoinRoom(guest2, { roomCode: room.code, nickname: 'Palm', role: 'guest', guestKey: 'c'.repeat(48) });
+    expect(guest2.emit).not.toHaveBeenCalledWith('room:host_transferred', expect.anything());
+
+    // Case B: Guest is already in a hostless room when TV connects -> earliest guest is promoted
+    await gateway.handleDisconnect(guest1);
+    await gateway.handleDisconnect(guest2);
+    await gateway.handleDisconnect(tv1);
+    // Clear previous pending transfer by briefly joining with host then leaving
+    await gateway.handleJoinRoom(socket, {
+      roomCode: room.code, nickname: 'TempHost', role: 'host', hostToken: room.hostToken,
+    });
+    await gateway.handleDisconnect(socket);
+
+    const earlyGuest = {
+      id: 'guest-early', connected: true, join: jest.fn(), emit: jest.fn(),
+      to: jest.fn().mockReturnValue({ emit: emitToRoom }),
+    } as unknown as Socket;
+    const tv2 = {
+      id: 'tv-auto-2', connected: true, join: jest.fn(), emit: jest.fn(),
+      to: jest.fn().mockReturnValue({ emit: emitToRoom }),
+    } as unknown as Socket;
+
+    await gateway.handleJoinRoom(earlyGuest, { roomCode: room.code, nickname: 'Top', role: 'guest', guestKey: 'd'.repeat(48) });
+    expect(earlyGuest.emit).not.toHaveBeenCalledWith('room:host_transferred', expect.anything());
+
+    (gateway.server.to as jest.Mock).mockClear();
+    emitToRoom.mockClear();
+    await gateway.handleJoinRoom(tv2, { roomCode: room.code, nickname: 'TV', role: 'display', displayToken, displaySessionId: 'session-auto-2' });
+    expect(tv2.emit).not.toHaveBeenCalledWith('room:host_transferred', expect.anything());
+    expect(gateway.server.to).toHaveBeenCalledWith(earlyGuest.id);
+    expect(emitToRoom).toHaveBeenCalledWith('room:host_transferred', {
+      roomCode: room.code,
+      hostToken: room.hostToken,
+      to: 'Top',
+    });
+  });
+
 });

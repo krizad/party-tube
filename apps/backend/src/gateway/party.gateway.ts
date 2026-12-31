@@ -62,6 +62,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private readonly removed = new Map<string, { item: Awaited<ReturnType<QueueService['removeTrack']>>; until: number }>();
   private socketRoomMap = new Map<string, { roomCode: string; nickname: string; role: ParticipantRole; displaySessionId?: string; lastReaction?: number; requesterId?: string }>();
   private readonly votes = new Map<string, { trackId: string; voters: Set<string> }>();
+  private readonly pendingHostTransfers = new Map<string, { requesterId: string; until: number }>();
   private readonly pendingJoins = new Set<string>();
   private readonly playback = new Map<string, PlaybackState>();
   private readonly checkpointWrites = new Map<string, Promise<void>>();
@@ -438,9 +439,9 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       const role = isHost ? 'host' : isDisplay ? 'display' : 'guest';
       const requestedNickname = payload.nickname?.trim().slice(0, 20);
-      const guestNickname = requestedNickname && !['Host (TV)', 'TV Display', 'Auto DJ'].includes(requestedNickname)
-        ? requestedNickname : 'Party Guest';
-      const nickname = isHost ? 'Host (TV)' : isDisplay ? 'TV Display' : guestNickname;
+      const reservedNames = ['Host (TV)', 'Host', 'TV Display', 'Auto DJ'];
+      const customName = requestedNickname && !reservedNames.includes(requestedNickname) ? requestedNickname : undefined;
+      const nickname = isHost ? (customName ?? 'Host') : isDisplay ? 'TV Display' : (customName ?? 'Party Guest');
 
       await this.prisma.guestSession.create({ data: { roomId: room.id, socketId: client.id, nickname } });
       await client.join(`room:${roomCode}`);
@@ -467,7 +468,46 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const state = await this.roomState(roomCode);
       if (!client.connected || !state) return;
       client.emit('room:state', state);
-      if (isHost) client.emit('host:display_token', this.displayToken(room.hostToken));
+      const roomMemberList = [...members.values()];
+      const hasHost = roomMemberList.some((m) => m.role === 'host');
+      const hasDisplay = roomMemberList.some((m) => m.role === 'display');
+      const activePending = this.pendingHostTransfers.get(roomCode);
+      const activePendingValid = Boolean(activePending && activePending.until > Date.now());
+      if (isHost) {
+        this.pendingHostTransfers.delete(roomCode);
+        client.emit('host:display_token', this.displayToken(room.hostToken));
+      } else if (role === 'guest' && requesterId) {
+        const isPendingTarget = Boolean(activePendingValid && activePending!.requesterId === requesterId);
+        const hasOtherPending = Boolean(activePendingValid && activePending!.requesterId !== requesterId);
+        if (isPendingTarget || (hasDisplay && !hasHost && !hasOtherPending)) {
+          if (!isPendingTarget) {
+            this.pendingHostTransfers.set(roomCode, {
+              requesterId,
+              until: Date.now() + 5 * 60_000,
+            });
+          }
+          client.emit('room:host_transferred', {
+            roomCode,
+            hostToken: room.hostToken,
+            to: nickname,
+          });
+        }
+      } else if (role === 'display' && !hasHost && !activePendingValid) {
+        const firstGuest = roomMemberList
+          .filter((m) => m.role === 'guest' && m.requesterId)
+          .sort((a, b) => a.joinedAt - b.joinedAt)[0];
+        if (firstGuest?.requesterId) {
+          this.pendingHostTransfers.set(roomCode, {
+            requesterId: firstGuest.requesterId,
+            until: Date.now() + 5 * 60_000,
+          });
+          this.server.to(firstGuest.socketId).emit('room:host_transferred', {
+            roomCode,
+            hostToken: room.hostToken,
+            to: firstGuest.nickname,
+          });
+        }
+      }
       this.broadcastMembers(roomCode, 'guest:joined', nickname);
     } catch (error) {
       this.logger.error('Join room error', error);
@@ -533,6 +573,12 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     try {
       const room = await this.prisma.room.findUnique({ where: { code: roomCode } });
       if (!room) return;
+      if (target.requesterId) {
+        this.pendingHostTransfers.set(roomCode, {
+          requesterId: target.requesterId,
+          until: Date.now() + 5 * 60_000,
+        });
+      }
       const previousOwner = this.getPlaybackDevice(roomCode)?.socketId;
       const demotedHostIds: string[] = [];
       for (const member of members.values()) {
@@ -544,11 +590,21 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
           demotedHostIds.push(member.socketId);
         }
       }
-      this.server.to(target.socketId).emit('room:host_transferred', {
-        roomCode,
-        hostToken: room.hostToken,
-        to: target.nickname,
-      });
+      const recipientIds = new Set<string>([target.socketId]);
+      if (target.requesterId) {
+        for (const member of members.values()) {
+          if (member.role === 'guest' && member.requesterId === target.requesterId) {
+            recipientIds.add(member.socketId);
+          }
+        }
+      }
+      for (const recipientId of recipientIds) {
+        this.server.to(recipientId).emit('room:host_transferred', {
+          roomCode,
+          hostToken: room.hostToken,
+          to: target.nickname,
+        });
+      }
       for (const hostSocketId of demotedHostIds) {
         this.server.to(hostSocketId).emit('room:host_demoted', {
           roomCode,

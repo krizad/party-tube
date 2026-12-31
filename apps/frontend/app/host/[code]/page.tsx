@@ -31,7 +31,9 @@ export default function HostPage() {
   const tokenFromUrl = searchParams.get('token') || '';
   const pairFromUrl = normalizeCode(searchParams.get('pair') || '').slice(0, 6);
 
-  const [hostToken, setHostToken] = useState<string | null>(null);
+  const [hostToken, setHostToken] = useState<string | null>(tokenFromUrl || null);
+  const [isAndroidTv, setIsAndroidTv] = useState(false);
+  const [hostNickname, setHostNickname] = useState('Host');
   const player = React.useRef<HostPlayerHandle>(null);
   const [recap, setRecap] = useState<PartyRecap>();
   const [loadingRecap, setLoadingRecap] = useState(false);
@@ -49,13 +51,23 @@ export default function HostPage() {
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
+      const androidTv = Boolean((window as Window & { PartyTubeAndroid?: { isAndroidTv?: () => boolean } }).PartyTubeAndroid?.isAndroidTv?.());
+      if (androidTv) {
+        setIsAndroidTv(true);
+        router.replace('/tv');
+        return;
+      }
       const key = 'partytube_host_token_' + roomCode;
       let stored = '';
       try { stored = localStorage.getItem(key) || sessionStorage.getItem(key) || ''; } catch {}
+      try {
+        const savedName = sessionStorage.getItem('partytube_name_' + roomCode)?.trim();
+        if (savedName) setHostNickname(savedName);
+      } catch {}
       const token = tokenFromUrl || stored || '';
       setHostToken(token);
     }
-  }, [roomCode, tokenFromUrl]);
+  }, [roomCode, tokenFromUrl, router]);
 
   const handleSeekCommand = React.useCallback((time: number) => {
     setRemoteSeekRequest({ time });
@@ -90,8 +102,8 @@ export default function HostPage() {
     notifyPlayerState,
     skipTrack,
   } = usePartySocket({
-    roomCode: hostToken === null ? '' : roomCode,
-    nickname: 'Host (TV)',
+    roomCode: isAndroidTv || hostToken === null ? '' : roomCode,
+    nickname: hostNickname,
     role: 'host',
     hostToken: hostToken ?? undefined,
     onSeekCommand: handleSeekCommand,
@@ -100,8 +112,13 @@ export default function HostPage() {
 
   useEffect(() => {
     if (!tokenFromUrl || !isConnected) return;
+    const key = 'partytube_host_token_' + roomCode;
     try {
-      localStorage.setItem('partytube_host_token_' + roomCode, tokenFromUrl);
+      localStorage.setItem(key, tokenFromUrl);
+    } catch {
+      try { sessionStorage.setItem(key, tokenFromUrl); } catch {}
+    }
+    try {
       const url = new URL(window.location.href);
       url.searchParams.delete('token');
       window.history.replaceState(null, '', url.pathname + url.search);
@@ -271,7 +288,7 @@ export default function HostPage() {
                 channelTitle: item.channelTitle,
                 durationSeconds: item.durationSeconds,
                 singer: item.singer ?? undefined,
-                addedBy: 'Host (TV)',
+                addedBy: hostNickname,
               });
             }}
           />
@@ -429,7 +446,7 @@ export default function HostPage() {
             <SearchBar karaoke={settings.karaoke} focusOnOpen
               unavailableVideos={new Set(queue.map(track => track.videoId))}
               requested={new Set(requests.map(track => track.videoId))} playing={currentTrack?.videoId} blocked={!isConnected}
-              onAddSong={(song) => addToQueue({ ...song, addedBy: 'Host (TV)' })}
+              onAddSong={(song) => addToQueue({ ...song, addedBy: hostNickname })}
               onQueuePlaylist={(tracks) => {
                 restorePlaylist(tracks);
                 setShowSearchModal(false);
@@ -444,7 +461,7 @@ export default function HostPage() {
               requested={new Set(requests.map(track => track.videoId))}
               playing={currentTrack?.videoId}
               blocked={!isConnected}
-              onAddSong={(song) => addToQueue({ ...song, addedBy: 'Host (TV)' })}
+              onAddSong={(song) => addToQueue({ ...song, addedBy: hostNickname })}
               onQueuePlaylist={(tracks) => {
                 restorePlaylist(tracks);
                 setShowSearchModal(false);

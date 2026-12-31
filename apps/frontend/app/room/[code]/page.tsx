@@ -67,8 +67,8 @@ function GuestRoom({ code }: { code: string }) {
       try { sessionStorage.setItem(key, hostToken); } catch {}
     }
     toast.success(t('hostReceivedToast'));
-    router.replace('/host/' + encodeURIComponent(targetCode));
-  }, [router, t]);
+    window.location.replace(`/host/${encodeURIComponent(targetCode)}?token=${encodeURIComponent(hostToken)}`);
+  }, [t]);
 
   const socket = usePartySocket({ roomCode: code, nickname, role: 'guest', onHostTransferred: handleHostTransferred });
   const { me, settings, queue, currentTrack, requests, isConnected, currentTime, duration, skipVote } = socket;

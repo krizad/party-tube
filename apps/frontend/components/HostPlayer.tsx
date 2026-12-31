@@ -182,7 +182,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     playEndApplause();
 
     const singerName = (track.singer || track.addedBy || '').trim();
-    const displayName = singerName && !['Host (TV)', 'Auto DJ'].includes(singerName) ? singerName : '';
+    const displayName = singerName && !['Host (TV)', 'Host', 'Auto DJ'].includes(singerName) ? singerName : '';
     const latestT = playback.current.t;
     setApplauseBanner(
       displayName ? latestT('applauseBanner', { name: displayName }) : latestT('applauseBannerGeneric'),
