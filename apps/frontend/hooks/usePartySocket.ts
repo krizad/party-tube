@@ -249,8 +249,12 @@ export function usePartySocket({
       toast.success(tRef.current(requested ? 'songRequested' : 'songAddedToast', { title }));
     });
 
-    socket.on('queue:playlist_restored', ({ count }: { count: number }) => {
-      toast.success(tRef.current('playlistRestored', { count }));
+    socket.on('queue:playlist_restored', ({ count, requested }: { count: number; requested?: boolean }) => {
+      if (count <= 0) {
+        toast.info(tRef.current('playlistAlreadyQueued'));
+      } else {
+        toast.success(tRef.current(requested ? 'playlistRequested' : 'playlistRestored', { count }));
+      }
     });
 
     socket.on('queue:removed', ({ id, title }: { id: string; title: string }) => {

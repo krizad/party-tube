@@ -398,7 +398,7 @@ export class YoutubeService {
         if (!formatted || seen.has(formatted.videoId)) continue;
         seen.add(formatted.videoId);
         videos.push(formatted);
-        if (videos.length >= 50) break;
+        if (videos.length >= 100) break;
       }
 
       const info = (playlist as any).info;

@@ -34,6 +34,7 @@ interface YouTubePlaylistSearchProps {
   requested?: ReadonlySet<string>;
   playing?: string;
   blocked?: boolean;
+  playlistBlocked?: boolean;
   onAddSong: (item: {
     videoId: string;
     title: string;
@@ -60,10 +61,12 @@ export function YouTubePlaylistSearch({
   requested,
   playing,
   blocked = false,
+  playlistBlocked,
   onAddSong,
   onQueuePlaylist,
   onStartAutoDj,
 }: YouTubePlaylistSearchProps) {
+  const canQueuePlaylist = !(playlistBlocked ?? blocked);
   const { t, language } = useTranslation();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<PlaylistSearchItem[]>([]);
@@ -75,6 +78,7 @@ export function YouTubePlaylistSearch({
   const [selected, setSelected] = useState<PlaylistImportResponseDto | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState(false);
+  const [quickAddingId, setQuickAddingId] = useState<string | null>(null);
 
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
@@ -147,7 +151,7 @@ export function YouTubePlaylistSearch({
   }, []);
 
   const toQueueTracks = (videos: SearchResultItem[]): Omit<AddQueueItemPayload, 'roomCode'>[] =>
-    videos.slice(0, 50).map((video) => ({
+    videos.slice(0, 100).map((video) => ({
       videoId: video.videoId,
       title: video.title,
       thumbnailUrl: video.thumbnailUrl,
@@ -156,6 +160,36 @@ export function YouTubePlaylistSearch({
       addedBy: isHost ? 'Host (TV)' : defaultSinger || 'Party Guest',
       singer: karaoke ? defaultSinger?.trim() || undefined : undefined,
     }));
+
+  const filterQueueable = (videos: SearchResultItem[]) =>
+    videos.filter(
+      (video) =>
+        video.videoId !== playing &&
+        !unavailableVideos?.has(video.videoId) &&
+        !requested?.has(video.videoId),
+    );
+
+  const quickAddPlaylist = async (playlistId: string) => {
+    if (!onQueuePlaylist || !canQueuePlaylist || quickAddingId) return;
+    setQuickAddingId(playlistId);
+    try {
+      const detail = await getYouTubePlaylist(playlistId);
+      const queueable = filterQueueable(detail.videos);
+      if (detail.videos.length === 0) {
+        toast.info(t('playlistEmpty'));
+        return;
+      }
+      if (queueable.length === 0) {
+        toast.info(t('playlistAlreadyQueued'));
+        return;
+      }
+      onQueuePlaylist(toQueueTracks(queueable));
+    } catch {
+      toast.error(t('playlistLoadFailed'));
+    } finally {
+      setQuickAddingId(null);
+    }
+  };
 
   if (loadingDetail) {
     return (
@@ -167,9 +201,7 @@ export function YouTubePlaylistSearch({
   }
 
   if (selected) {
-    const queueableVideos = selected.videos.filter(
-      (video) => video.videoId !== playing && !unavailableVideos?.has(video.videoId),
-    );
+    const queueableVideos = filterQueueable(selected.videos);
 
     return (
       <div className="flex flex-col gap-3">
@@ -198,23 +230,23 @@ export function YouTubePlaylistSearch({
           </div>
         </div>
 
-        {isHost && selected.videos.length > 0 && (
+        {selected.videos.length > 0 && (onQueuePlaylist || (isHost && onStartAutoDj)) && (
           <div className="flex flex-wrap gap-2">
             {onQueuePlaylist && (
               <button
                 type="button"
-                disabled={blocked || queueableVideos.length === 0}
+                disabled={!canQueuePlaylist || queueableVideos.length === 0}
                 onClick={() => onQueuePlaylist(toQueueTracks(queueableVideos))}
                 className="primary flex-1"
               >
                 <Play className="h-4 w-4" aria-hidden="true" />
-                {t('playlistPlayAll', { count: queueableVideos.length })}
+                {t(needsApproval && !isHost ? 'playlistRequestAll' : 'playlistPlayAll', { count: queueableVideos.length })}
               </button>
             )}
-            {onStartAutoDj && (
+            {isHost && onStartAutoDj && (
               <button
                 type="button"
-                disabled={blocked}
+                disabled={!canQueuePlaylist}
                 onClick={() => {
                   onStartAutoDj(selected.title, toQueueTracks(selected.videos));
                   toast.success(t('playlistAutoDjStarted', { title: selected.title }));
@@ -362,30 +394,52 @@ export function YouTubePlaylistSearch({
 
       {results.length > 0 && (
         <div className="mt-2 max-h-[55vh] overflow-y-auto pr-1">
-          {results.map((playlist) => (
-            <button
-              key={playlist.playlistId}
-              type="button"
-              onClick={() => void openPlaylist(playlist.playlistId)}
-              className="flex w-full items-center gap-3 border-b border-party-line py-3 text-left transition-colors hover:bg-party-control/60"
-            >
-              <div className="artwork !h-14 !w-24">
-                {playlist.thumbnailUrl ? (
-                  <Image src={playlist.thumbnailUrl} alt="" fill className="object-cover" unoptimized />
-                ) : (
-                  <ListMusic className="h-5 w-5 text-party-accent" />
+          {results.map((playlist) => {
+            const isAdding = quickAddingId === playlist.playlistId;
+            return (
+              <div
+                key={playlist.playlistId}
+                className="flex items-center gap-2 border-b border-party-line py-2.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => void openPlaylist(playlist.playlistId)}
+                  className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-0.5 text-left transition-colors hover:bg-party-control/60"
+                >
+                  <div className="artwork !h-14 !w-24">
+                    {playlist.thumbnailUrl ? (
+                      <Image src={playlist.thumbnailUrl} alt="" fill className="object-cover" unoptimized />
+                    ) : (
+                      <ListMusic className="h-5 w-5 text-party-accent" />
+                    )}
+                    {playlist.videoCountText && <span>{playlist.videoCountText}</span>}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h4 className="line-clamp-2 break-words text-sm font-semibold text-party-ink">
+                      {playlist.title}
+                    </h4>
+                    <p className="mt-0.5 truncate text-xs text-party-muted">{playlist.channelTitle}</p>
+                  </div>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-party-muted" aria-hidden="true" />
+                </button>
+                {onQueuePlaylist && (
+                  <button
+                    type="button"
+                    disabled={!canQueuePlaylist || quickAddingId !== null}
+                    onClick={() => void quickAddPlaylist(playlist.playlistId)}
+                    className="secondary shrink-0 !min-h-10 !px-2.5 text-xs"
+                  >
+                    {isAdding ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-party-accent" aria-hidden="true" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5 text-party-accent" aria-hidden="true" />
+                    )}
+                    {t('playlistQuickAdd')}
+                  </button>
                 )}
-                {playlist.videoCountText && <span>{playlist.videoCountText}</span>}
               </div>
-              <div className="min-w-0 flex-1">
-                <h4 className="line-clamp-2 break-words text-sm font-semibold text-party-ink">
-                  {playlist.title}
-                </h4>
-                <p className="mt-0.5 truncate text-xs text-party-muted">{playlist.channelTitle}</p>
-              </div>
-              <ChevronRight className="h-4 w-4 shrink-0 text-party-muted" aria-hidden="true" />
-            </button>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

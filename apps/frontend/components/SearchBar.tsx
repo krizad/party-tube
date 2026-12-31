@@ -1,14 +1,37 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Search, Loader2, Plus, Music2, Check, Heart } from 'lucide-react';
+import { Search, Loader2, Plus, Music2, Check, Heart, ListMusic, Play } from 'lucide-react';
 import { readList, saveList } from '@/lib/party';
-import { searchYouTube, getSearchSuggestions } from '@/lib/api';
-import { SearchResultItem } from '@partytube/shared-types';
+import { searchYouTube, getSearchSuggestions, getYouTubePlaylist } from '@/lib/api';
+import { AddQueueItemPayload, PlaylistImportResponseDto, SearchResultItem } from '@partytube/shared-types';
 import Image from 'next/image';
 import { toast } from 'sonner';
 import { useTranslation } from '@/lib/i18n';
 import { VoiceSearchButton } from './VoiceSearchButton';
+
+function parseYouTubeLink(text: string): { playlistId: string | null; hasVideoId: boolean } {
+  const trimmed = text.trim();
+  try {
+    const url = new URL(/^[a-z]+:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+    const hosts = ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be'];
+    if (!hosts.includes(url.hostname)) return { playlistId: null, hasVideoId: false };
+    const list = url.searchParams.get('list');
+    const playlistId = list && /^[\w-]+$/.test(list) ? list : null;
+    const segments = url.pathname.split('/').filter(Boolean);
+    const videoId =
+      url.hostname === 'youtu.be' && segments.length === 1
+        ? segments[0]
+        : url.pathname === '/watch'
+          ? url.searchParams.get('v')
+          : segments.length === 2 && ['shorts', 'live', 'embed'].includes(segments[0])
+            ? segments[1]
+            : null;
+    return { playlistId, hasVideoId: Boolean(videoId && /^[\w-]{11}$/.test(videoId)) };
+  } catch {
+    return { playlistId: null, hasVideoId: false };
+  }
+}
 
 interface SearchBarProps {
   karaoke?: boolean;
@@ -20,6 +43,7 @@ interface SearchBarProps {
   playing?: string;
   firstSong?: boolean;
   blocked?: boolean;
+  playlistBlocked?: boolean;
   onAddSong: (item: {
     videoId: string;
     title: string;
@@ -28,9 +52,10 @@ interface SearchBarProps {
     durationSeconds: number;
     singer?: string;
   }) => void;
+  onQueuePlaylist?: (tracks: Omit<AddQueueItemPayload, 'roomCode'>[]) => void;
 }
 
-export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, karaoke, focusOnOpen, defaultSinger, needsApproval, unavailableVideos, requested, playing, blocked, firstSong }) => {
+export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, onQueuePlaylist, karaoke, focusOnOpen, defaultSinger, needsApproval, unavailableVideos, requested, playing, blocked, playlistBlocked, firstSong }) => {
   const { t } = useTranslation();
   const [filter, setFilter] = useState<'all' | 'original' | 'karaoke' | 'lyrics'>(karaoke ? 'karaoke' : 'all');
   const prevKaraoke = useRef(karaoke);
@@ -52,12 +77,14 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, karaoke, focusO
   }, []);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResultItem[]>([]);
+  const [detectedPlaylist, setDetectedPlaylist] = useState<PlaylistImportResponseDto | null>(null);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
   const [isUrl, setIsUrl] = useState(false);
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const hasQueuePlaylist = Boolean(onQueuePlaylist);
 
   const checkIsUrl = (text: string) => {
     return text.includes('youtube.com') || text.includes('youtu.be');
@@ -66,6 +93,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, karaoke, focusO
   useEffect(() => {
     const trimmed = query.trim();
     setResults([]);
+    setDetectedPlaylist(null);
     setSuggestions([]);
     setLoading(false);
     setSearched(false);
@@ -102,10 +130,29 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, karaoke, focusO
 
       setLoading(true);
       try {
+        const parsedLink = isDirectUrl ? parseYouTubeLink(trimmed) : { playlistId: null, hasVideoId: false };
+
+        if (parsedLink.playlistId && !parsedLink.hasVideoId && hasQueuePlaylist) {
+          const playlist = await getYouTubePlaylist(parsedLink.playlistId, controller.signal);
+          if (controller.signal.aborted) return;
+          setDetectedPlaylist(playlist);
+          setResults(playlist.videos || []);
+          setSearched(true);
+          return;
+        }
+
         if (!isDirectUrl) {
           getSearchSuggestions(trimmed, controller.signal)
             .then((suggestions) => {
               if (!controller.signal.aborted) setSuggestions(suggestions);
+            })
+            .catch(() => {});
+        } else if (parsedLink.playlistId && hasQueuePlaylist) {
+          getYouTubePlaylist(parsedLink.playlistId, controller.signal)
+            .then((playlist) => {
+              if (!controller.signal.aborted && playlist.videos.length > 0) {
+                setDetectedPlaylist(playlist);
+              }
             })
             .catch(() => {});
         }
@@ -140,7 +187,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, karaoke, focusO
         abortControllerRef.current.abort();
       }
     };
-  }, [query, filter, karaoke, t, retry]);
+  }, [query, filter, karaoke, t, retry, hasQueuePlaylist]);
 
   const visible = query.trim() ? results : favorites;
   function favorite(video: SearchResultItem, saved: boolean) {
@@ -247,8 +294,53 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, karaoke, focusO
         </div>
       )}
 
+      {/* Detected playlist link banner */}
+      {detectedPlaylist && onQueuePlaylist && (() => {
+        const queueable = detectedPlaylist.videos.filter(
+          (video) =>
+            video.videoId !== playing &&
+            !unavailableVideos?.has(video.videoId) &&
+            !requested?.has(video.videoId),
+        );
+        const canQueueAll = !(playlistBlocked ?? blocked) && queueable.length > 0;
+        return (
+          <div className="mt-2.5 flex flex-col gap-2.5 rounded-xl border border-party-accent/35 bg-party-selected/50 p-3">
+            <div className="flex items-center gap-2.5">
+              <ListMusic className="h-4 w-4 shrink-0 text-party-accent" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold text-party-ink">{detectedPlaylist.title}</p>
+                <p className="text-xs text-party-soft">
+                  {t('playlistLinkResolved', { count: detectedPlaylist.videos.length })}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={!canQueueAll}
+              onClick={() =>
+                onQueuePlaylist(
+                  queueable.slice(0, 100).map((video) => ({
+                    videoId: video.videoId,
+                    title: video.title,
+                    thumbnailUrl: video.thumbnailUrl,
+                    channelTitle: video.channelTitle,
+                    durationSeconds: video.durationSeconds,
+                    addedBy: defaultSinger || 'Host (TV)',
+                    singer: karaoke ? singerName.trim() || undefined : undefined,
+                  })),
+                )
+              }
+              className="primary w-full"
+            >
+              <Play className="h-4 w-4" aria-hidden="true" />
+              {t(needsApproval ? 'playlistRequestAll' : 'playlistPlayAll', { count: queueable.length })}
+            </button>
+          </div>
+        );
+      })()}
+
       {/* Direct link notice */}
-      {isUrl && results.length > 0 && (
+      {isUrl && !detectedPlaylist && results.length > 0 && (
         <div className="mt-1.5 flex items-center gap-1.5 text-xs text-party-muted px-1">
           <Check className="h-3 w-3" /> {t('linkResolved')}
         </div>

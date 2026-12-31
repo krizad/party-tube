@@ -411,6 +411,10 @@ export default function HostPage() {
               unavailableVideos={new Set(queue.map(track => track.videoId))}
               requested={new Set(requests.map(track => track.videoId))} playing={currentTrack?.videoId} blocked={!isConnected}
               onAddSong={(song) => addToQueue({ ...song, addedBy: 'Host (TV)' })}
+              onQueuePlaylist={(tracks) => {
+                restorePlaylist(tracks);
+                setShowSearchModal(false);
+              }}
             />
           </div>
           <div hidden={searchModalTab !== 'playlists'}>

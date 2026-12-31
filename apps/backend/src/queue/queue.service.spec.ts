@@ -17,6 +17,7 @@ describe('QueueService', () => {
       findFirst: jest.fn(),
       findUnique: jest.fn(),
       create: jest.fn(),
+      createMany: jest.fn(),
       update: jest.fn(),
       delete: jest.fn(),
       count: jest.fn(),
@@ -268,6 +269,32 @@ describe('QueueService', () => {
     await service.decideRequest('room-1', 'request', true);
     expect(mockPrismaService.queueItem.update).toHaveBeenCalledWith({
       where: { id: 'request' }, data: { status: 'PENDING' },
+    });
+  });
+
+  it('queues an entire playlist while skipping playing/queued duplicates and preserving requester metadata', async () => {
+    mockPrismaService.queueItem.findMany.mockResolvedValueOnce([{ videoId: 'dQw4w9WgXcQ' }]);
+    mockPrismaService.queueItem.findFirst.mockResolvedValueOnce({ orderIndex: 4 });
+    mockPrismaService.queueItem.createMany.mockResolvedValueOnce({ count: 2 });
+
+    const count = await service.restorePlaylist(
+      'room-1',
+      [
+        { videoId: 'dQw4w9WgXcQ', title: 'Playing Now', thumbnailUrl: '', channelTitle: 'A', durationSeconds: 180, addedBy: 'Guest' },
+        { videoId: '2dSGCzeuPlA', title: 'Track 1', thumbnailUrl: '', channelTitle: 'B', durationSeconds: 200, addedBy: 'Guest' },
+        { videoId: '2dSGCzeuPlA', title: 'Track 1 Dup', thumbnailUrl: '', channelTitle: 'B', durationSeconds: 200, addedBy: 'Guest' },
+        { videoId: 'K4DyBUG242c', title: 'Track 2', thumbnailUrl: '', channelTitle: 'C', durationSeconds: 210, addedBy: 'Guest' },
+      ],
+      false,
+      { addedBy: 'Mint', requesterId: 'req-mint', status: 'PENDING' },
+    );
+
+    expect(count).toBe(2);
+    expect(mockPrismaService.queueItem.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({ videoId: '2dSGCzeuPlA', addedBy: 'Mint', requesterId: 'req-mint', status: 'PENDING', orderIndex: 5 }),
+        expect.objectContaining({ videoId: 'K4DyBUG242c', addedBy: 'Mint', requesterId: 'req-mint', status: 'PENDING', orderIndex: 6 }),
+      ],
     });
   });
 

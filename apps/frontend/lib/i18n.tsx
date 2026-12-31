@@ -204,10 +204,15 @@ export const translations = {
     playlistEmpty: 'ไม่พบเพลงที่เล่นได้ในเพลย์ลิสต์นี้',
     playlistBack: 'กลับไปผลการค้นหา',
     playlistPlayAll: 'เพิ่มทั้งเพลย์ลิสต์ ({count} เพลง)',
+    playlistRequestAll: 'ขอเพิ่มทั้งเพลย์ลิสต์ ({count} เพลง)',
+    playlistQuickAdd: 'เพิ่มทั้งหมด',
     playlistUseAutoDj: 'เปิดเป็น Auto DJ',
     playlistAutoDjStarted: 'เปิด Auto DJ จากเพลย์ลิสต์ "{title}" แล้ว',
-    playlistGuestHint: 'แตะ + เพื่อขอเพลงที่ต้องการจากเพลย์ลิสต์นี้เข้าคิว',
+    playlistGuestHint: 'แตะเพิ่มทั้งเพลย์ลิสต์ด้านบน หรือเลือกเพิ่มทีละเพลงด้านล่าง',
     playlistTracksCount: '{count} เพลง',
+    playlistRequested: 'ส่งคำขอเพิ่มเพลงจากเพลย์ลิสต์ {count} เพลงแล้ว',
+    playlistAlreadyQueued: 'เพลงในเพลย์ลิสต์นี้อยู่ในคิวหมดแล้ว',
+    playlistLinkResolved: 'พบเพลย์ลิสต์ YouTube ({count} เพลง)',
 
     // QR Card
     scanTitle: 'สแกนเพื่อเข้าร่วม',
@@ -496,10 +501,15 @@ export const translations = {
     playlistEmpty: 'No playable videos found in this playlist',
     playlistBack: 'Back to results',
     playlistPlayAll: 'Queue all ({count} tracks)',
+    playlistRequestAll: 'Request all ({count} tracks)',
+    playlistQuickAdd: 'Add all',
     playlistUseAutoDj: 'Use as Auto DJ',
     playlistAutoDjStarted: 'Started Auto DJ from "{title}"',
-    playlistGuestHint: 'Tap + to add songs from this playlist to the queue',
+    playlistGuestHint: 'Queue the whole playlist above or pick individual songs below',
     playlistTracksCount: '{count} tracks',
+    playlistRequested: 'Requested {count} playlist tracks for approval',
+    playlistAlreadyQueued: 'All tracks from this playlist are already in the queue',
+    playlistLinkResolved: 'YouTube playlist detected ({count} tracks)',
 
     // QR Card
     scanTitle: 'Scan to Join',

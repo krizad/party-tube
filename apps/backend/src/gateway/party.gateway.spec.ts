@@ -14,6 +14,7 @@ describe('PartyGateway room and playback state', () => {
   let createSession: jest.Mock;
   let emitToRoom: jest.Mock;
   let reorderQueue: jest.Mock;
+  let restorePlaylist: jest.Mock;
   let getQueue: jest.Mock;
   let getCurrentTrack: jest.Mock;
   let findRoom: jest.Mock;
@@ -27,6 +28,7 @@ describe('PartyGateway room and playback state', () => {
     writeCheckpoint = jest.fn().mockResolvedValue({ count: 1 });
     emitToRoom = jest.fn();
     reorderQueue = jest.fn();
+    restorePlaylist = jest.fn().mockResolvedValue(2);
     getQueue = jest.fn().mockResolvedValue([]);
     getCurrentTrack = jest.fn().mockResolvedValue(null);
     const module = await Test.createTestingModule({
@@ -45,6 +47,7 @@ describe('PartyGateway room and playback state', () => {
           useValue: {
             decideRequest: jest.fn().mockRejectedValue(new NotFoundException()),
             reorderQueue,
+            restorePlaylist,
             getCurrentTrack,
             getQueue,
             getHistory: jest.fn().mockResolvedValue([]),
@@ -400,6 +403,36 @@ describe('PartyGateway room and playback state', () => {
     await gateway.handleDisconnect(tv1);
     await gateway.handlePlayerStateChange(tv2, { roomCode: room.code, trackId: track.id, state: 'ended', currentTime: 0 });
     expect(advanceTrack).toHaveBeenCalledWith(room.id, track.id);
+  });
+
+  it('allows guests to queue an entire playlist and respects guestApproval mode', async () => {
+    const tracks = [
+      { roomCode: room.code, videoId: '2dSGCzeuPlA', title: 'Song 1', thumbnailUrl: '', channelTitle: 'A', durationSeconds: 200, addedBy: 'Mint' },
+      { roomCode: room.code, videoId: 'K4DyBUG242c', title: 'Song 2', thumbnailUrl: '', channelTitle: 'B', durationSeconds: 210, addedBy: 'Mint' },
+    ];
+    await gateway.handleJoinRoom(socket, { roomCode: room.code, nickname: 'Mint', role: 'guest' });
+
+    await gateway.handlePlaylistRestore(socket, { roomCode: room.code, tracks });
+    expect(restorePlaylist).toHaveBeenCalledWith(
+      room.id,
+      expect.arrayContaining([expect.objectContaining({ videoId: '2dSGCzeuPlA' })]),
+      undefined,
+      expect.objectContaining({ addedBy: 'Mint', status: 'PENDING' }),
+    );
+    expect(socket.emit).toHaveBeenCalledWith('queue:playlist_restored', { count: 2, requested: false });
+    expect(advanceTrack).toHaveBeenCalledWith(room.id, null);
+
+    advanceTrack.mockClear();
+    findRoom.mockResolvedValue({ ...room, guestApproval: true });
+    await gateway.handlePlaylistRestore(socket, { roomCode: room.code, tracks });
+    expect(restorePlaylist).toHaveBeenLastCalledWith(
+      room.id,
+      expect.anything(),
+      undefined,
+      expect.objectContaining({ addedBy: 'Mint', status: 'REQUESTED' }),
+    );
+    expect(socket.emit).toHaveBeenLastCalledWith('queue:playlist_restored', { count: 2, requested: true });
+    expect(advanceTrack).not.toHaveBeenCalled();
   });
 
 });

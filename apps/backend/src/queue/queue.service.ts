@@ -174,15 +174,22 @@ export class QueueService {
     });
   }
 
-  async restorePlaylist(roomId: string, tracks: AddTrackInput[], karaoke: boolean) {
+  async restorePlaylist(
+    roomId: string,
+    tracks: AddTrackInput[],
+    karaoke: boolean,
+    actor?: { addedBy: string; requesterId?: string; status?: 'PENDING' | 'REQUESTED' },
+  ) {
     return this.writeQueue(async (tx) => {
       const queued = await tx.queueItem.findMany({
-        where: { roomId, status: { in: OPEN_STATUSES } },
+        where: { roomId, status: { in: [...OPEN_STATUSES, 'PLAYING'] } },
         select: { videoId: true },
       });
       const seen = new Set(queued.map((track) => track.videoId));
       const last = await tx.queueItem.findFirst({ where: { roomId }, orderBy: { orderIndex: 'desc' } });
       const additions: Prisma.QueueItemCreateManyInput[] = [];
+      const addedBy = actor?.addedBy || 'Host (TV)';
+      const status = actor?.status ?? 'PENDING';
       for (const track of tracks) {
         if (seen.has(track.videoId)) continue;
         seen.add(track.videoId);
@@ -194,9 +201,10 @@ export class QueueService {
           channelTitle: track.channelTitle,
           durationSeconds: track.durationSeconds,
           singer: karaoke ? track.singer : undefined,
-          addedBy: 'Host (TV)',
+          addedBy,
+          requesterId: actor?.requesterId,
           orderIndex: (last?.orderIndex ?? -1) + additions.length + 1,
-          status: 'PENDING',
+          status,
         });
       }
       if (additions.length) await tx.queueItem.createMany({ data: additions });

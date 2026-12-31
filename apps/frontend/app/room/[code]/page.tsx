@@ -154,21 +154,25 @@ function GuestRoom({ code }: { code: string }) {
       {me?.coHost && <Requests items={requests} decide={socket.decideRequest} disabled={!isConnected} />}
       <div hidden={tab !== 'searchTab'}>
         {count >= guestLimit && <p className="text-sm mb-2 text-party-bright">{t('limit')}</p>}
-        <SearchBar firstSong={!currentTrack && !queue.length && !count} karaoke={settings.karaoke} defaultSinger={nickname} needsApproval={settings.guestApproval}
+        <SearchBar firstSong={!currentTrack && !queue.length && !count} karaoke={settings.karaoke} defaultSinger={nickname} needsApproval={settings.guestApproval && !me?.coHost}
           unavailableVideos={new Set(queue.map(item => item.videoId))} requested={new Set(requests.map(item => item.videoId))}
-          playing={currentTrack?.videoId} blocked={blocked} onAddSong={item => socket.addToQueue({ ...item, addedBy: nickname })} />
+          playing={currentTrack?.videoId} blocked={blocked} playlistBlocked={!isConnected}
+          onAddSong={item => socket.addToQueue({ ...item, addedBy: nickname })}
+          onQueuePlaylist={socket.restorePlaylist} />
       </div>
       <div hidden={tab !== 'playlistTab'}>
         {count >= guestLimit && <p className="text-sm mb-2 text-party-bright">{t('limit')}</p>}
         <YouTubePlaylistSearch
           karaoke={settings.karaoke}
           defaultSinger={nickname}
-          needsApproval={settings.guestApproval}
+          needsApproval={settings.guestApproval && !me?.coHost}
           unavailableVideos={new Set(queue.map(item => item.videoId))}
           requested={new Set(requests.map(item => item.videoId))}
           playing={currentTrack?.videoId}
           blocked={blocked}
+          playlistBlocked={!isConnected}
           onAddSong={item => socket.addToQueue({ ...item, addedBy: nickname })}
+          onQueuePlaylist={socket.restorePlaylist}
         />
       </div>
       {tab === 'mine' && <>

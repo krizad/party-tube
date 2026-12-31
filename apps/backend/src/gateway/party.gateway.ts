@@ -552,7 +552,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @MessageBody() data: { roomCode: string; name: string; tracks: AddQueueItemPayload[] }) {
     if (!data || !this.requireHostSession(client, data.roomCode)) return;
     const { roomCode, tracks, name } = data;
-    if (typeof name !== 'string' || !Array.isArray(tracks) || tracks.length > 50 ||
+    if (typeof name !== 'string' || !Array.isArray(tracks) || tracks.length > 100 ||
         !tracks.every(track => this.validTrack(track))) {
       client.emit('error:message', { code: 'INVALID_PLAYLIST' });
       return;
@@ -711,8 +711,9 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @MessageBody() payload: { roomCode: string; tracks: AddQueueItemPayload[] },
   ) {
     const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
-    if (!this.requireHostSession(client, roomCode)) return;
-    if (!Array.isArray(payload.tracks) || payload.tracks.length > 50 ||
+    const session = this.requireMember(client, roomCode);
+    if (!session || session.role === 'display') return;
+    if (!Array.isArray(payload.tracks) || payload.tracks.length > 100 ||
         !payload.tracks.every((track) => this.validTrack(track))) {
       client.emit('error:message', { code: 'INVALID_PLAYLIST', message: 'Invalid playlist tracks' });
       return;
@@ -720,15 +721,26 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     try {
       const room = await this.prisma.room.findUnique({ where: { code: roomCode } });
       if (!room) return;
-      const count = await this.queueService.restorePlaylist(room.id, payload.tracks.map((track) => ({
-        ...track,
-        singer: typeof track.singer === 'string' ? track.singer.trim().slice(0, 60) || undefined : undefined,
-      })), room.karaoke);
-      if (count && !await this.queueService.getCurrentTrack(room.id)) {
+      const isManager = this.canManage(client, roomCode);
+      const status = room.guestApproval && !isManager ? 'REQUESTED' : 'PENDING';
+      const count = await this.queueService.restorePlaylist(
+        room.id,
+        payload.tracks.map((track) => ({
+          ...track,
+          singer: typeof track.singer === 'string' ? track.singer.trim().slice(0, 60) || undefined : undefined,
+        })),
+        room.karaoke,
+        {
+          addedBy: session.nickname,
+          requesterId: session.requesterId,
+          status,
+        },
+      );
+      if (status === 'PENDING' && count && !await this.queueService.getCurrentTrack(room.id)) {
         const next = await this.queueService.getNextTrack(room.id, null);
         if (next) this.announceTrack(roomCode, next);
       }
-      client.emit('queue:playlist_restored', { count });
+      client.emit('queue:playlist_restored', { count, requested: status === 'REQUESTED' });
       await this.broadcastRoomState(roomCode);
     } catch (error) {
       this.logger.error('Playlist restore error', error);
