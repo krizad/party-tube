@@ -1,8 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { Music2 } from 'lucide-react';
 import { getSyncedLyrics, type SyncedLyricLine } from '@/lib/api';
 import { useTranslation } from '@/lib/i18n';
+import { formatDuration } from '@/lib/utils';
+import { AudioVisualizer } from './AudioVisualizer';
 
 interface Props {
   title: string;
@@ -11,6 +14,11 @@ interface Props {
   currentTime: number;
   isPlaying: boolean;
   readTime: () => number | undefined;
+  stageMode?: boolean;
+  thumbnailUrl?: string;
+  addedBy?: string;
+  singer?: string | null;
+  nextSinger?: string | null;
 }
 
 function lineAt(lines: SyncedLyricLine[], position: number): number {
@@ -19,7 +27,19 @@ function lineAt(lines: SyncedLyricLine[], position: number): number {
   return index;
 }
 
-export function KaraokeLyrics({ title, artist, duration, currentTime, isPlaying, readTime }: Props) {
+export function KaraokeLyrics({
+  title,
+  artist,
+  duration,
+  currentTime,
+  isPlaying,
+  readTime,
+  stageMode = false,
+  thumbnailUrl,
+  addedBy,
+  singer,
+  nextSinger,
+}: Props) {
   const { t } = useTranslation();
   const [result, setResult] = useState<{ key: string; lines: SyncedLyricLine[] } | null>(null);
   const [active, setActive] = useState(-1);
@@ -37,7 +57,9 @@ export function KaraokeLyrics({ title, artist, duration, currentTime, isPlaying,
         }
       })
       .catch(() => {
-        // A lyrics lookup must never interrupt playback.
+        if (!controller.signal.aborted) {
+          setResult({ key, lines: [] });
+        }
       });
     return () => controller.abort();
   }, [title, artist, duration, key]);
@@ -57,6 +79,131 @@ export function KaraokeLyrics({ title, artist, duration, currentTime, isPlaying,
     const interval = setInterval(update, 125);
     return () => clearInterval(interval);
   }, [isPlaying, lines, readTime]);
+
+  if (stageMode) {
+    const hasLyrics = Boolean(lines && lines.length > 0);
+    const prev = hasLyrics && active > 0
+      ? [...lines!.slice(0, active)].reverse().find((line) => Boolean(line.text))?.text
+      : undefined;
+    const current = hasLyrics ? lines![active]?.text : undefined;
+    const upcoming = hasLyrics
+      ? lines!.slice(Math.max(0, active + 1)).filter((line) => Boolean(line.text)).slice(0, 2)
+      : [];
+    const progressPct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
+
+    return (
+      <div
+        aria-label={t('syncedLyrics')}
+        className="absolute inset-0 z-[15] flex flex-col justify-between overflow-hidden bg-party-canvas text-party-ink select-none"
+      >
+        {thumbnailUrl && (
+          <img
+            src={thumbnailUrl}
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-20 blur-2xl"
+          />
+        )}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/75 via-black/60 to-black/85" />
+
+        {/* Top track info strip */}
+        <div className="relative z-10 flex items-center justify-between gap-3 px-4 pt-3 sm:px-7 sm:pt-5">
+          <div className="flex min-w-0 items-center gap-3">
+            {thumbnailUrl ? (
+              <img
+                src={thumbnailUrl}
+                alt=""
+                className="h-11 w-16 shrink-0 rounded-lg object-cover border border-white/15 sm:h-12 sm:w-20"
+              />
+            ) : (
+              <div className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-party-control text-party-accent">
+                <Music2 className="h-5 w-5" aria-hidden="true" />
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <AudioVisualizer isPlaying={isPlaying} />
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-party-accent">
+                  {t('audioOnlyBadge')}
+                </span>
+              </div>
+              <h3 className="truncate text-sm font-bold text-white sm:text-lg">{title}</h3>
+              <p className="truncate text-xs text-party-soft sm:text-sm">
+                {artist}
+                {singer ? ` · ${t('sungBy', { name: singer })}` : addedBy ? ` · ${t('addedBy')} ${addedBy}` : ''}
+              </p>
+            </div>
+          </div>
+
+          <div className="hidden shrink-0 text-right font-mono text-xs tabular-nums text-party-soft sm:block sm:text-sm">
+            {formatDuration(currentTime)} / {formatDuration(duration)}
+          </div>
+        </div>
+
+        {/* Center stage: Lyrics or Audio-only card */}
+        <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-center px-5 py-3 text-center sm:px-12">
+          {hasLyrics ? (
+            <div className="flex max-w-5xl flex-col items-center gap-2 sm:gap-3.5">
+              {prev && (
+                <p className="line-clamp-1 break-words text-sm text-white/45 sm:text-lg md:text-xl">
+                  {prev}
+                </p>
+              )}
+              <p className="break-words text-[clamp(1.35rem,6.4dvh,3.4rem)] font-bold leading-snug text-party-accent drop-shadow">
+                {current || '♪ ♪ ♪'}
+              </p>
+              {upcoming[0] && (
+                <p className="line-clamp-2 break-words text-[clamp(1rem,3.8dvh,2.1rem)] font-medium leading-snug text-white/85">
+                  {upcoming[0].text}
+                </p>
+              )}
+              {upcoming[1] && (
+                <p className="hidden line-clamp-1 break-words text-[clamp(.9rem,2.8dvh,1.5rem)] text-white/45 sm:block">
+                  {upcoming[1].text}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="flex max-w-xl flex-col items-center gap-3">
+              {thumbnailUrl ? (
+                <img
+                  src={thumbnailUrl}
+                  alt=""
+                  className="aspect-video w-[min(36dvh,260px)] rounded-2xl border border-white/15 object-cover shadow-2xl"
+                />
+              ) : (
+                <div className="grid h-24 w-24 place-items-center rounded-2xl bg-party-card text-party-accent">
+                  <Music2 className="h-10 w-10" aria-hidden="true" />
+                </div>
+              )}
+              <p className="line-clamp-2 text-lg font-bold text-white sm:text-2xl">{title}</p>
+              <p className="text-sm text-party-soft sm:text-base">{artist}</p>
+              {lines !== undefined && (
+                <p className="mt-1 rounded-full bg-white/10 px-4 py-1 text-xs text-party-soft sm:text-sm">
+                  {t('noLyricsAudioOnly')}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Bottom progress & next singer strip */}
+        <div className="relative z-10 px-4 pb-3 sm:px-7 sm:pb-4">
+          {nextSinger && (
+            <p className="mb-1.5 text-right text-xs text-party-soft sm:text-sm">
+              {t('nextSinger', { name: nextSinger })}
+            </p>
+          )}
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+            <div
+              className="h-full rounded-full bg-party-accent transition-[width] duration-500"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!lines?.length) return null;
   const current = lines[active]?.text;

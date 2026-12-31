@@ -482,6 +482,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
       guestApproval: room.guestApproval ?? defaultRoomSettings.guestApproval,
       guestSeek: room.guestSeek ?? defaultRoomSettings.guestSeek,
       karaoke: room.karaoke ?? defaultRoomSettings.karaoke,
+      hideVideo: room.hideVideo ?? defaultRoomSettings.hideVideo,
       skipMode: room.skipMode === 'auto' || room.skipMode === 'host' ? room.skipMode : 'off',
       skipThreshold: room.skipThreshold ?? defaultRoomSettings.skipThreshold,
     };
@@ -608,6 +609,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const settings = payload.settings;
     if (!settings || ![settings.fairQueue, settings.guestApproval, settings.guestSeek, settings.karaoke]
         .every((value) => typeof value === 'boolean') ||
+        (settings.hideVideo !== undefined && typeof settings.hideVideo !== 'boolean') ||
         !['off', 'auto', 'host'].includes(settings.skipMode) ||
         !Number.isInteger(settings.skipThreshold) || settings.skipThreshold < 1 || settings.skipThreshold > 100) {
       client.emit('error:message', { code: 'INVALID_SETTINGS', message: 'Invalid room settings' });

@@ -31,6 +31,7 @@ interface HostPlayerProps {
   nextSinger?: string | null;
   hasNext?: boolean;
   karaoke?: boolean;
+  hideVideo?: boolean;
   onEnded: () => void;
   onSkip?: () => void;
   displayMode?: boolean;
@@ -52,6 +53,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   nextSinger,
   hasNext = false,
   karaoke,
+  hideVideo = false,
   onEnded,
   onSkip,
   displayMode = false,
@@ -552,6 +554,23 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             <div id="youtube-player-iframe" ref={playerMount} className="w-full h-full" />
           </div>
 
+          {hideVideo && currentTrack && (
+            <KaraokeLyrics
+              key={`stage-${currentTrack.id}`}
+              stageMode
+              title={currentTrack.title}
+              artist={currentTrack.channelTitle}
+              thumbnailUrl={currentTrack.thumbnailUrl}
+              addedBy={currentTrack.addedBy}
+              singer={karaoke ? currentTrack.singer || currentTrack.addedBy : undefined}
+              nextSinger={karaoke ? nextSinger : undefined}
+              duration={Math.round(trackDuration || (loadedTrackId.current === trackId ? duration : 0))}
+              currentTime={currentTime}
+              isPlaying={isPlaying}
+              readTime={readPlayerTime}
+            />
+          )}
+
           {(!currentTrack || showQr) && (
             <div className="waiting-screen">
               <h2 className="truncate max-w-full font-bold">{title || t('waitingTitle')}</h2>
@@ -602,7 +621,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
           </div>
         )}
 
-        {currentTrack && (
+        {currentTrack && !hideVideo && (
           <div
             className={`video-overlay absolute top-0 inset-x-0 p-4 sm:p-5 bg-gradient-to-b from-black/85 via-black/40 to-transparent flex items-start justify-between gap-3 z-10 pointer-events-none transition-opacity duration-300 ${
               showControls ? 'opacity-100' : 'opacity-0'
@@ -638,11 +657,11 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
           </div>
         )}
       </div>
-      {karaoke && currentTrack && <div className="singers">
+      {karaoke && !hideVideo && currentTrack && <div className="singers">
         <span className="truncate">{t('sungBy', { name: currentTrack.singer || currentTrack.addedBy })}</span>
         {nextSinger && <span className="truncate text-party-soft">{t('nextSinger', { name: nextSinger })}</span>}
       </div>}
-      {karaoke && currentTrack && (
+      {karaoke && !hideVideo && currentTrack && (
         <KaraokeLyrics key={currentTrack.id} title={currentTrack.title} artist={currentTrack.channelTitle}
           duration={Math.round(trackDuration || (loadedTrackId.current === trackId ? duration : 0))}
           currentTime={currentTime} isPlaying={isPlaying} readTime={readPlayerTime} />

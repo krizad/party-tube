@@ -96,6 +96,7 @@ export interface RoomSettings {
   guestApproval: boolean;
   guestSeek: boolean;
   karaoke: boolean;
+  hideVideo: boolean;
   skipMode: 'off' | 'auto' | 'host';
   skipThreshold: number;
 }
@@ -105,6 +106,7 @@ export const defaultRoomSettings: RoomSettings = {
   guestApproval: false,
   guestSeek: false,
   karaoke: false,
+  hideVideo: false,
   skipMode: 'off',
   skipThreshold: 2,
 };

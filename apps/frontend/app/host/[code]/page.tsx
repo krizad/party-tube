@@ -16,7 +16,7 @@ import { PartySettings } from '@/components/PartySettings';
 import { PartyDialog } from '@/components/PartyDialog';
 import { TvController } from '@/components/TvController';
 import { SavedPlaylists } from '@/components/SavedPlaylists';
-import { QrCode, Plus, Settings, ListMusic, Monitor, Copy, Maximize, ChartColumn, Users, Tv, Loader2 } from 'lucide-react';
+import { QrCode, Plus, Settings, ListMusic, Monitor, Copy, Maximize, ChartColumn, Users, Tv, Loader2, Video, VideoOff } from 'lucide-react';
 import { normalizeCode, validCode } from '@/lib/party';
 import { toast } from 'sonner';
 import { useTranslation } from '@/lib/i18n';
@@ -161,6 +161,7 @@ export default function HostPage() {
               initialPlayback={playbackDevice?.checkpoint}
               playbackCommand={playbackCommand}
               karaoke={settings.karaoke}
+              hideVideo={settings.hideVideo}
               hasNext={queue.length > 0 || Boolean(roomState?.autoDj)}
               nextSinger={queue[0]?.singer || queue[0]?.addedBy}
               onEnded={notifyPlayerEnded}
@@ -192,6 +193,18 @@ export default function HostPage() {
             <button type="button" onClick={() => setShowTvLink(true)} disabled={!isConnected || !tvPath}
               className="flex min-h-11 items-center gap-2 rounded-xl bg-party-control px-3 text-sm disabled:opacity-50">
               <Monitor className="h-4 w-4 text-party-soft" aria-hidden="true" /> {t('openTvScreen')}
+            </button>
+            <button
+              type="button"
+              disabled={!isConnected}
+              aria-pressed={settings.hideVideo}
+              onClick={() => updateSettings({ ...settings, hideVideo: !settings.hideVideo })}
+              className={`flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm disabled:opacity-50 ${
+                settings.hideVideo ? 'bg-party-selected text-party-accent border border-party-accent/40' : 'bg-party-control'
+              }`}
+            >
+              {settings.hideVideo ? <Video className="h-4 w-4" aria-hidden="true" /> : <VideoOff className="h-4 w-4 text-party-soft" aria-hidden="true" />}
+              {t(settings.hideVideo ? 'showMvBtn' : 'hideMvBtn')}
             </button>
             <div className="contents">
               <button onClick={() => setShowSettings(true)} disabled={!isConnected}
