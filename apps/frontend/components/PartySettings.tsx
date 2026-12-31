@@ -4,16 +4,17 @@ import { useState } from 'react';
 import { ChevronDown, Volume2 } from 'lucide-react';
 import type { RoomSettings } from '@partytube/shared-types';
 import { useTranslation } from '@/lib/i18n';
-import { playEndApplause, unlockAudio } from '@/lib/soundEffects';
+import { playEndApplause } from '@/lib/soundEffects';
 import { PartyDialog } from './PartyDialog';
 
 interface Props {
   settings: RoomSettings;
   onSave: (settings: RoomSettings) => void;
+  onTestApplause?: () => void;
   onClose: () => void;
 }
 
-export function PartySettings({ settings, onSave, onClose }: Props) {
+export function PartySettings({ settings, onSave, onTestApplause, onClose }: Props) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState(settings);
   const basic = ['karaoke', 'hideVideo', 'skipIntro', 'endApplause', 'fairQueue'] as const;
@@ -35,8 +36,8 @@ export function PartySettings({ settings, onSave, onClose }: Props) {
           <button
             type="button"
             onClick={() => {
-              unlockAudio();
               playEndApplause();
+              onTestApplause?.();
             }}
             className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-md border border-party-line bg-party-card px-2.5 text-xs font-medium text-party-accent hover:bg-party-hover"
             title={t('testApplause')}

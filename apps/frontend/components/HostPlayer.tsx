@@ -37,6 +37,7 @@ interface HostPlayerProps {
   hideVideo?: boolean;
   skipIntro?: boolean;
   endApplause?: boolean;
+  testApplauseId?: number;
   mirrorMode?: boolean;
   syncTime?: number;
   syncPlaying?: boolean;
@@ -64,6 +65,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   hideVideo = false,
   skipIntro = true,
   endApplause = true,
+  testApplauseId,
   mirrorMode = false,
   syncTime,
   syncPlaying,
@@ -156,11 +158,21 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     return () => clearTimeout(timer);
   }, [applauseBanner]);
 
-  const triggerEndApplause = useCallback((track: QueueItem | null) => {
+  useEffect(() => {
+    if (!testApplauseId || mirrorModeRef.current) return;
+    playEndApplause();
+    setApplauseBanner(playback.current.t('applauseBannerGeneric'));
+  }, [testApplauseId]);
+
+  const triggerEndApplause = useCallback((track: QueueItem | null, endedTime?: number) => {
     if (!endApplauseRef.current || mirrorModeRef.current || !track) return;
     if (celebratedTrackIdRef.current === track.id) return;
     const durationSec = lastDuration.current || track.durationSeconds || 0;
-    const playedEnough = lastPosition.current >= 10 || (durationSec > 0 && durationSec <= 15);
+    const positionSec = Math.max(
+      lastPosition.current,
+      typeof endedTime === 'number' && Number.isFinite(endedTime) ? endedTime : 0,
+    );
+    const playedEnough = positionSec >= 3 || (durationSec > 0 && durationSec <= 15);
     if (!playedEnough) return;
 
     celebratedTrackIdRef.current = track.id;
@@ -429,7 +441,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             if (isOutro) {
               setIsPlaying(false);
               savePosition(loadedTrackId.current, 0, true);
-              triggerEndApplause(playback.current.currentTrack);
+              triggerEndApplause(playback.current.currentTrack, position);
               playback.current.onEnded();
               return;
             }
@@ -573,7 +585,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             if (event.data === 0) {
               setIsPlaying(false);
               savePosition(loadedTrackId.current, 0, true);
-              triggerEndApplause(latest.currentTrack);
+              triggerEndApplause(latest.currentTrack, event.target.getCurrentTime?.());
               latest.onEnded();
             } else if (event.data === 1) {
               paused.current = false;

@@ -50,7 +50,7 @@ export default function DisplayPage() {
   }, [roomCode, searchParams]);
 
   const {
-    reaction, showTvQr, isConnected, isPlaybackOwner, keepDisplayPlayer, roomState, playbackDevice, playbackCommand, joinError, currentTrack, queue,
+    reaction, showTvQr, testApplauseId, isConnected, isPlaybackOwner, keepDisplayPlayer, roomState, playbackDevice, playbackCommand, joinError, currentTrack, queue,
     isPlaying, currentTime,
     settings, notifyPlayerEnded, notifyPlaybackError, sendTimeUpdate, notifyPlayerState,
   } = usePartySocket({
@@ -174,7 +174,7 @@ export default function DisplayPage() {
       )}
       {showPlayer ? (
         <HostPlayer ref={playerRef} displayMode kioskMode={tvKiosk} roomCode={roomCode} currentTrack={currentTrack} karaoke={settings.karaoke}
-          hideVideo={settings.hideVideo} skipIntro={settings.skipIntro} endApplause={settings.endApplause}
+          hideVideo={settings.hideVideo} skipIntro={settings.skipIntro} endApplause={settings.endApplause} testApplauseId={testApplauseId}
           mirrorMode={isMirrorDisplay} syncTime={isMirrorDisplay ? currentTime : undefined} syncPlaying={isMirrorDisplay ? isPlaying : undefined}
           title={roomState?.title} reaction={reaction} showQr={showTvQr}
           hasNext={queue.length > 0 || Boolean(roomState?.autoDj)} nextSinger={queue[0]?.singer || queue[0]?.addedBy}

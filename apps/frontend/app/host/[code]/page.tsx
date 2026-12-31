@@ -61,7 +61,7 @@ export default function HostPage() {
   }, []);
 
   const {
-    getRecap, pairTv, setCoHost, reaction, setAutoDj, showQrOnTv, roomState, joinError,
+    getRecap, pairTv, setCoHost, reaction, setAutoDj, showQrOnTv, testApplauseOnTv, roomState, joinError,
     isConnected, isPlaybackOwner, playbackDevice, playbackCommand, issuedDisplayToken,
     isPlaying, currentTime, duration, controlPlayback, seekTrack,
     settings, requests, skipVote, updateSettings, decideRequest, restorePlaylist,
@@ -357,7 +357,12 @@ export default function HostPage() {
       )}
 
       {showSettings && (
-        <PartySettings settings={settings} onSave={updateSettings} onClose={() => setShowSettings(false)} />
+        <PartySettings
+          settings={settings}
+          onSave={updateSettings}
+          onTestApplause={isConnected && playbackDevice?.role === 'display' && playbackDevice.socketId ? testApplauseOnTv : undefined}
+          onClose={() => setShowSettings(false)}
+        />
       )}
       {showPlaylists && (
         <SavedPlaylists history={history} upcoming={currentTrack ? [currentTrack, ...queue] : queue} onDj={setAutoDj} onRestore={restorePlaylist} onClose={() => setShowPlaylists(false)} />

@@ -536,6 +536,16 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.server.to('room:' + data.roomCode).emit('room:show_qr');
   }
 
+  @SubscribeMessage('player:test_applause')
+  handleTestApplause(@ConnectedSocket() client: Socket, @MessageBody() data: { roomCode: string }) {
+    const roomCode = typeof data?.roomCode === 'string' ? data.roomCode.trim().toUpperCase() : '';
+    if (!roomCode || !this.requireHostSession(client, roomCode)) return;
+    const device = this.getPlaybackDevice(roomCode);
+    if (device?.role === 'display' && device.socketId) {
+      this.server.to(device.socketId).emit('player:test_applause');
+    }
+  }
+
   @SubscribeMessage('room:recap')
   async handleRecap(@ConnectedSocket() client: Socket, @MessageBody() data: { roomCode: string }) {
     if (!data || !this.requireHostSession(client, data.roomCode)) return;

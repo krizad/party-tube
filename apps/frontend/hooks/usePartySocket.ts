@@ -44,6 +44,7 @@ export function usePartySocket({
   const { t } = useTranslation();
   const [reaction, setReaction] = useState<{ emoji: string; id: number }>();
   const [showTvQr, setShowTvQr] = useState(false);
+  const [testApplauseId, setTestApplauseId] = useState(0);
   const [declined, setDeclined] = useState<{ title: string; videoId: string }>();
   const socketRef = useRef<Socket | null>(null);
   const joinedRef = useRef(false);
@@ -166,6 +167,9 @@ export function usePartySocket({
       clearTimeout(qrTimer);
       setShowTvQr(true);
       qrTimer = setTimeout(() => setShowTvQr(false), 15000);
+    });
+    socket.on('player:test_applause', () => {
+      setTestApplauseId(Date.now());
     });
     socket.on('queue:decision', (result: { title: string; videoId: string; approved: boolean }) => {
       if (result.approved) toast.success(tRef.current('approved', { title: result.title }));
@@ -437,10 +441,11 @@ export function usePartySocket({
     isConnected,
     roomState,
     me: members.find(member => member.socketId === socketId),
-    reaction, showTvQr, declined, getRecap, pairTv,
+    reaction, showTvQr, testApplauseId, declined, getRecap, pairTv,
     clearDeclined: () => setDeclined(undefined),
     sendReaction: (emoji: string) => sendRoomAction('room:reaction', { emoji }),
     showQrOnTv: () => sendRoomAction('room:show_qr', {}),
+    testApplauseOnTv: () => sendRoomAction('player:test_applause', {}),
     setCoHost: (socketId: string, enabled: boolean) => sendRoomAction('room:cohost', { socketId, enabled }),
     setAutoDj: (name: string, tracks: Omit<AddQueueItemPayload, 'roomCode'>[]) =>
       sendRoomAction('room:auto_dj', { name, tracks }),
