@@ -30,6 +30,23 @@ export class YoutubeController {
     return this.youtubeService.search(q);
   }
 
+  @Get('playlists')
+  async searchPlaylists(@Query('q') q: string) {
+    if (typeof q !== 'string' || !q.trim()) {
+      throw new BadRequestException('Search query parameter "q" is required');
+    }
+    if (q.length > 500) throw new BadRequestException('Search query is too long');
+    return this.youtubeService.searchPlaylists(q);
+  }
+
+  @Get('playlist')
+  async getPlaylist(@Query('id') id: string) {
+    if (typeof id !== 'string' || !id.trim() || id.length > 150) {
+      throw new BadRequestException('Playlist id is required');
+    }
+    return this.youtubeService.getPlaylist(id);
+  }
+
   @Get('suggestions')
   async getSuggestions(@Query('q') q: string) {
     if (typeof q !== 'string' || !q.trim()) {

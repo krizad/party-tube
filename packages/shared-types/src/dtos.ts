@@ -41,9 +41,26 @@ export interface SearchSuggestionsResponseDto {
   suggestions: string[];
 }
 
+export interface PlaylistSearchItem {
+  playlistId: string;
+  title: string;
+  thumbnailUrl: string;
+  channelTitle: string;
+  videoCountText: string;
+  url: string;
+}
+
+export interface SearchPlaylistResponseDto {
+  query: string;
+  results: PlaylistSearchItem[];
+  cached?: boolean;
+}
+
 export interface PlaylistImportResponseDto {
   playlistId: string;
   title: string;
+  channelTitle?: string;
+  thumbnailUrl?: string;
   itemCount: number;
   videos: SearchResultItem[];
 }

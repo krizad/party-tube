@@ -1,0 +1,389 @@
+'use client';
+
+import React, { useEffect, useRef, useState } from 'react';
+import Image from 'next/image';
+import {
+  ArrowLeft,
+  Check,
+  ChevronRight,
+  Disc3,
+  ListMusic,
+  Loader2,
+  Music2,
+  Play,
+  Plus,
+  Search,
+} from 'lucide-react';
+import type {
+  AddQueueItemPayload,
+  PlaylistImportResponseDto,
+  PlaylistSearchItem,
+  SearchResultItem,
+} from '@partytube/shared-types';
+import { getYouTubePlaylist, searchYouTubePlaylists } from '@/lib/api';
+import { useTranslation } from '@/lib/i18n';
+import { toast } from 'sonner';
+
+interface YouTubePlaylistSearchProps {
+  isHost?: boolean;
+  karaoke?: boolean;
+  defaultSinger?: string;
+  needsApproval?: boolean;
+  unavailableVideos?: ReadonlySet<string>;
+  requested?: ReadonlySet<string>;
+  playing?: string;
+  blocked?: boolean;
+  onAddSong: (item: {
+    videoId: string;
+    title: string;
+    thumbnailUrl: string;
+    channelTitle: string;
+    durationSeconds: number;
+    singer?: string;
+  }) => void;
+  onQueuePlaylist?: (tracks: Omit<AddQueueItemPayload, 'roomCode'>[]) => void;
+  onStartAutoDj?: (name: string, tracks: Omit<AddQueueItemPayload, 'roomCode'>[]) => void;
+}
+
+const STARTER_QUERIES = {
+  th: ['เพลงไทยฮิต', 'รวมเพลงยุค 90', 'คาราโอเกะฮิต', 'เพลงปาร์ตี้แดนซ์'],
+  en: ['Top Pop Hits', '90s Classics', 'Karaoke Party Hits', 'Chill Lounge Mix'],
+} as const;
+
+export function YouTubePlaylistSearch({
+  isHost = false,
+  karaoke = false,
+  defaultSinger,
+  needsApproval = false,
+  unavailableVideos,
+  requested,
+  playing,
+  blocked = false,
+  onAddSong,
+  onQueuePlaylist,
+  onStartAutoDj,
+}: YouTubePlaylistSearchProps) {
+  const { t, language } = useTranslation();
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<PlaylistSearchItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [searched, setSearched] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+
+  const [selected, setSelected] = useState<PlaylistImportResponseDto | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [detailError, setDetailError] = useState(false);
+
+  const debounceRef = useRef<NodeJS.Timeout | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const detailAbortRef = useRef<AbortController | null>(null);
+
+  const openPlaylist = async (playlistId: string) => {
+    detailAbortRef.current?.abort();
+    const controller = new AbortController();
+    detailAbortRef.current = controller;
+    setLoadingDetail(true);
+    setDetailError(false);
+    try {
+      const detail = await getYouTubePlaylist(playlistId, controller.signal);
+      if (controller.signal.aborted) return;
+      setSelected(detail);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        setDetailError(true);
+        toast.error(t('playlistLoadFailed'));
+      }
+    } finally {
+      if (!controller.signal.aborted) setLoadingDetail(false);
+    }
+  };
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    setResults([]);
+    setSearched(false);
+    setFailed(false);
+    setLoading(false);
+
+    searchAbortRef.current?.abort();
+    searchAbortRef.current = null;
+
+    if (!trimmed) return;
+    const isUrl = trimmed.includes('youtube.com') || trimmed.includes('youtu.be') || trimmed.includes('list=');
+    if (!isUrl && trimmed.length < 2) return;
+
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(async () => {
+      const controller = new AbortController();
+      searchAbortRef.current = controller;
+      setLoading(true);
+      try {
+        const res = await searchYouTubePlaylists(trimmed, controller.signal);
+        if (controller.signal.aborted) return;
+        setResults(res.results || []);
+        setSearched(true);
+        // When the user pastes a direct playlist URL, open its tracks automatically.
+        if (isUrl && res.results.length === 1) {
+          void openPlaylist(res.results[0].playlistId);
+        }
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') setFailed(true);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }, isUrl ? 150 : 350);
+
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      searchAbortRef.current?.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, retry]);
+
+  useEffect(() => () => {
+    detailAbortRef.current?.abort();
+  }, []);
+
+  const toQueueTracks = (videos: SearchResultItem[]): Omit<AddQueueItemPayload, 'roomCode'>[] =>
+    videos.slice(0, 50).map((video) => ({
+      videoId: video.videoId,
+      title: video.title,
+      thumbnailUrl: video.thumbnailUrl,
+      channelTitle: video.channelTitle,
+      durationSeconds: video.durationSeconds,
+      addedBy: isHost ? 'Host (TV)' : defaultSinger || 'Party Guest',
+      singer: karaoke ? defaultSinger?.trim() || undefined : undefined,
+    }));
+
+  if (loadingDetail) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-3 py-12 text-sm text-party-soft">
+        <Loader2 className="h-6 w-6 animate-spin text-party-accent" />
+        <span>{t('tvConnecting')}</span>
+      </div>
+    );
+  }
+
+  if (selected) {
+    const queueableVideos = selected.videos.filter(
+      (video) => video.videoId !== playing && !unavailableVideos?.has(video.videoId),
+    );
+
+    return (
+      <div className="flex flex-col gap-3">
+        <button
+          type="button"
+          onClick={() => setSelected(null)}
+          className="flex min-h-10 w-fit items-center gap-1.5 rounded-lg px-2 text-sm text-party-soft hover:bg-party-control hover:text-party-ink"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          {t('playlistBack')}
+        </button>
+
+        <div className="flex items-start gap-3 rounded-xl border border-party-line bg-party-canvas p-3">
+          <div className="artwork !h-16 !w-24">
+            {selected.thumbnailUrl ? (
+              <Image src={selected.thumbnailUrl} alt="" fill className="object-cover" unoptimized />
+            ) : (
+              <ListMusic className="h-6 w-6 text-party-accent" />
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <h3 className="line-clamp-2 font-semibold text-party-ink">{selected.title}</h3>
+            <p className="mt-0.5 truncate text-xs text-party-soft">
+              {selected.channelTitle || 'YouTube'} · {t('playlistTracksCount', { count: selected.videos.length })}
+            </p>
+          </div>
+        </div>
+
+        {isHost && selected.videos.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {onQueuePlaylist && (
+              <button
+                type="button"
+                disabled={blocked || queueableVideos.length === 0}
+                onClick={() => onQueuePlaylist(toQueueTracks(queueableVideos))}
+                className="primary flex-1"
+              >
+                <Play className="h-4 w-4" aria-hidden="true" />
+                {t('playlistPlayAll', { count: queueableVideos.length })}
+              </button>
+            )}
+            {onStartAutoDj && (
+              <button
+                type="button"
+                disabled={blocked}
+                onClick={() => {
+                  onStartAutoDj(selected.title, toQueueTracks(selected.videos));
+                  toast.success(t('playlistAutoDjStarted', { title: selected.title }));
+                }}
+                className="secondary flex-1"
+              >
+                <Disc3 className="h-4 w-4 text-party-accent" aria-hidden="true" />
+                {t('playlistUseAutoDj')}
+              </button>
+            )}
+          </div>
+        )}
+
+        {!isHost && selected.videos.length > 0 && (
+          <p className="text-xs text-party-soft">{t('playlistGuestHint')}</p>
+        )}
+
+        {selected.videos.length === 0 ? (
+          <p className="py-6 text-center text-sm text-party-soft">{t('playlistEmpty')}</p>
+        ) : (
+          <div className="song-results max-h-[55vh] overflow-y-auto pr-1">
+            {selected.videos.map((video) => {
+              const status = requested?.has(video.videoId)
+                ? 'waiting'
+                : unavailableVideos?.has(video.videoId)
+                  ? 'alreadyQueued'
+                  : video.videoId === playing
+                    ? 'nowPlaying'
+                    : undefined;
+              return (
+                <div key={video.videoId} className="result">
+                  <div className="artwork">
+                    {video.thumbnailUrl ? (
+                      <Image src={video.thumbnailUrl} alt="" fill className="object-cover" unoptimized />
+                    ) : (
+                      <Music2 size={19} />
+                    )}
+                    <span>{video.duration}</span>
+                  </div>
+                  <div className="min-w-0">
+                    <h4 className="line-clamp-2 break-words text-sm font-medium">{video.title}</h4>
+                    <p className="truncate text-xs text-party-muted">{video.channelTitle}</p>
+                  </div>
+                  <div className="actions">
+                    <button
+                      type="button"
+                      className={status ? 'secondary song-status' : 'secondary'}
+                      disabled={Boolean(status || blocked)}
+                      onClick={() =>
+                        onAddSong({
+                          videoId: video.videoId,
+                          title: video.title,
+                          thumbnailUrl: video.thumbnailUrl,
+                          channelTitle: video.channelTitle,
+                          durationSeconds: video.durationSeconds,
+                          singer: karaoke ? defaultSinger?.trim() || undefined : undefined,
+                        })
+                      }
+                    >
+                      {status ? <Check size={15} /> : <Plus size={16} className="text-party-accent" />}
+                      {t(status ?? (needsApproval ? 'requestSong' : 'add'))}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex w-full flex-col">
+      <div className="relative w-full">
+        <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-party-muted">
+          {loading ? (
+            <Loader2 className="h-4 w-4 animate-spin text-party-soft" />
+          ) : (
+            <Search className="h-4 w-4" />
+          )}
+        </div>
+
+        <input
+          type="search"
+          enterKeyHint="search"
+          aria-label={t('ytPlaylistsTitle')}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t('playlistSearchPlaceholder')}
+          className="min-h-12 w-full rounded-xl border border-party-edge bg-party-canvas py-2.5 pl-10 pr-14 text-base font-medium text-party-ink placeholder-party-muted transition-all focus:border-party-accent focus:outline-none"
+        />
+
+        {query && (
+          <button
+            type="button"
+            onClick={() => {
+              setQuery('');
+              setResults([]);
+              setSearched(false);
+            }}
+            className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-xs text-party-muted hover:text-party-ink"
+          >
+            {t('clear')}
+          </button>
+        )}
+      </div>
+
+      {!query.trim() && (
+        <div className="mt-4 space-y-3">
+          <p className="text-xs text-party-soft">{t('playlistSearchHint')}</p>
+          <div className="flex flex-wrap gap-2">
+            {STARTER_QUERIES[language].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setQuery(preset)}
+                className="secondary !min-h-9 !px-3 !py-1.5 text-xs"
+              >
+                <ListMusic className="h-3.5 w-3.5 text-party-accent" aria-hidden="true" />
+                {preset}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {failed && (
+        <p role="alert" className="error mt-3">
+          {t('playlistSearchFailed')}{' '}
+          <button type="button" className="secondary" onClick={() => setRetry((n) => n + 1)}>
+            {t('retry')}
+          </button>
+        </p>
+      )}
+      {detailError && !loadingDetail && (
+        <p role="alert" className="error mt-3">{t('playlistLoadFailed')}</p>
+      )}
+      {searched && !loading && results.length === 0 && (
+        <p role="status" className="px-1 pt-3 text-sm text-party-soft">{t('playlistSearchEmpty')}</p>
+      )}
+
+      {results.length > 0 && (
+        <div className="mt-2 max-h-[55vh] overflow-y-auto pr-1">
+          {results.map((playlist) => (
+            <button
+              key={playlist.playlistId}
+              type="button"
+              onClick={() => void openPlaylist(playlist.playlistId)}
+              className="flex w-full items-center gap-3 border-b border-party-line py-3 text-left transition-colors hover:bg-party-control/60"
+            >
+              <div className="artwork !h-14 !w-24">
+                {playlist.thumbnailUrl ? (
+                  <Image src={playlist.thumbnailUrl} alt="" fill className="object-cover" unoptimized />
+                ) : (
+                  <ListMusic className="h-5 w-5 text-party-accent" />
+                )}
+                {playlist.videoCountText && <span>{playlist.videoCountText}</span>}
+              </div>
+              <div className="min-w-0 flex-1">
+                <h4 className="line-clamp-2 break-words text-sm font-semibold text-party-ink">
+                  {playlist.title}
+                </h4>
+                <p className="mt-0.5 truncate text-xs text-party-muted">{playlist.channelTitle}</p>
+              </div>
+              <ChevronRight className="h-4 w-4 shrink-0 text-party-muted" aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

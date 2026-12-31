@@ -3,6 +3,8 @@ import {
   CreateRoomResponseDto,
   GetRoomResponseDto,
   SearchVideoResponseDto,
+  SearchPlaylistResponseDto,
+  PlaylistImportResponseDto,
   SearchSuggestionsResponseDto,
 } from '@partytube/shared-types';
 
@@ -54,6 +56,24 @@ export async function searchYouTube(query: string, signal?: AbortSignal): Promis
   if (!res.ok) {
     const error = await res.json().catch(() => ({ message: 'Search failed' }));
     throw new Error(error.message || 'Search failed');
+  }
+  return res.json();
+}
+
+export async function searchYouTubePlaylists(query: string, signal?: AbortSignal): Promise<SearchPlaylistResponseDto> {
+  const res = await fetch(apiUrl(`/api/youtube/playlists?q=${encodeURIComponent(query)}`), { signal });
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({ message: 'Playlist search failed' }));
+    throw new Error(error.message || 'Playlist search failed');
+  }
+  return res.json();
+}
+
+export async function getYouTubePlaylist(playlistId: string, signal?: AbortSignal): Promise<PlaylistImportResponseDto> {
+  const res = await fetch(apiUrl(`/api/youtube/playlist?id=${encodeURIComponent(playlistId)}`), { signal });
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({ message: 'Could not load playlist' }));
+    throw new Error(error.message || 'Could not load playlist');
   }
   return res.json();
 }

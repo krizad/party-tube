@@ -8,6 +8,7 @@ jest.mock('youtubei.js', () => {
       create: jest.fn().mockResolvedValue({
         search: jest.fn(),
         getInfo: jest.fn(),
+        getPlaylist: jest.fn(),
         getSearchSuggestions: jest.fn(),
       }),
     },
@@ -87,6 +88,84 @@ describe('YoutubeService', () => {
   it('asks for an individual video when given a playlist-only link', async () => {
     await expect(service.search('https://www.youtube.com/playlist?list=PL123'))
       .rejects.toThrow('Paste a link to an individual YouTube video');
+  });
+
+  it('searches YouTube playlists and parses LockupView playlist items', async () => {
+    const yt = await Innertube.create();
+    (yt.search as jest.Mock).mockResolvedValueOnce({
+      results: [
+        {
+          type: 'LockupView',
+          content_id: 'PLtest1234567890',
+          metadata: {
+            title: { text: 'รวมเพลงฮิต 90s' },
+            metadata: {
+              metadata_rows: [{ metadata_parts: [{ text: { text: 'Green Music' } }] }],
+            },
+          },
+          content_image: {
+            primary_thumbnail: {
+              image: [{ url: 'https://i.ytimg.com/vi/2dSGCzeuPlA/hqdefault.jpg' }],
+              overlays: [{ badges: [{ text: 'วิดีโอ 40 รายการ' }] }],
+            },
+          },
+        },
+      ],
+    });
+
+    const res = await service.searchPlaylists('เพลงฮิต 90s');
+    expect(res.results).toEqual([
+      {
+        playlistId: 'PLtest1234567890',
+        title: 'รวมเพลงฮิต 90s',
+        channelTitle: 'Green Music',
+        thumbnailUrl: 'https://i.ytimg.com/vi/2dSGCzeuPlA/hqdefault.jpg',
+        videoCountText: 'วิดีโอ 40 รายการ',
+        url: 'https://www.youtube.com/playlist?list=PLtest1234567890',
+      },
+    ]);
+  });
+
+  it('fetches YouTube playlist tracks from LockupView items and direct playlist URLs', async () => {
+    const yt = await Innertube.create();
+    (yt.getPlaylist as jest.Mock).mockResolvedValueOnce({
+      info: { title: 'Party Mix', author: { name: 'DJ Test' } },
+      videos: [
+        {
+          type: 'LockupView',
+          content_id: '2dSGCzeuPlA',
+          metadata: {
+            title: { text: 'ซมซาน - LOSO' },
+            metadata: {
+              metadata_rows: [{ metadata_parts: [{ text: { text: 'GMM GRAMMY' } }] }],
+            },
+          },
+          content_image: {
+            image: [{ url: 'https://i.ytimg.com/vi/2dSGCzeuPlA/hqdefault.jpg' }],
+            overlays: [{ badges: [{ text: '5:15' }] }],
+          },
+        },
+      ],
+    });
+
+    const detail = await service.getPlaylist('PLmix1234567890');
+    expect(detail).toMatchObject({
+      playlistId: 'PLmix1234567890',
+      title: 'Party Mix',
+      channelTitle: 'DJ Test',
+      itemCount: 1,
+    });
+    expect(detail.videos[0]).toMatchObject({
+      videoId: '2dSGCzeuPlA',
+      title: 'ซมซาน - LOSO',
+      channelTitle: 'GMM GRAMMY',
+      duration: '5:15',
+      durationSeconds: 315,
+    });
+
+    const direct = await service.searchPlaylists('https://www.youtube.com/playlist?list=PLmix1234567890');
+    expect(direct.results).toHaveLength(1);
+    expect(direct.results[0].playlistId).toBe('PLmix1234567890');
   });
 
 });

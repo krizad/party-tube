@@ -11,12 +11,13 @@ import { HostPlayer, type HostPlayerHandle } from '@/components/HostPlayer';
 import { LiveQueue } from '@/components/LiveQueue';
 import { QRCodeCard } from '@/components/QRCodeCard';
 import { SearchBar } from '@/components/SearchBar';
+import { YouTubePlaylistSearch } from '@/components/YouTubePlaylistSearch';
 import { MembersModal } from '@/components/MembersModal';
 import { PartySettings } from '@/components/PartySettings';
 import { PartyDialog } from '@/components/PartyDialog';
 import { TvController } from '@/components/TvController';
 import { SavedPlaylists } from '@/components/SavedPlaylists';
-import { QrCode, Plus, Settings, ListMusic, Monitor, Copy, Maximize, ChartColumn, Users, Tv, Loader2, Video, VideoOff } from 'lucide-react';
+import { QrCode, Plus, Settings, ListMusic, ListVideo, Monitor, Copy, Maximize, ChartColumn, Users, Tv, Loader2, Video, VideoOff, Search } from 'lucide-react';
 import { normalizeCode, validCode } from '@/lib/party';
 import { toast } from 'sonner';
 import { useTranslation } from '@/lib/i18n';
@@ -35,6 +36,7 @@ export default function HostPage() {
   const [loadingRecap, setLoadingRecap] = useState(false);
   const [showQRModal, setShowQRModal] = useState(false);
   const [showSearchModal, setShowSearchModal] = useState(false);
+  const [searchModalTab, setSearchModalTab] = useState<'songs' | 'playlists'>('songs');
   const [showSettings, setShowSettings] = useState(false);
   const [showTvLink, setShowTvLink] = useState(false);
   const [tvPairInput, setTvPairInput] = useState('');
@@ -179,9 +181,13 @@ export default function HostPage() {
           )}
 
           <div className="host-tools">
-            <button disabled={!isConnected} onClick={() => setShowSearchModal(true)}
+            <button disabled={!isConnected} onClick={() => { setSearchModalTab('songs'); setShowSearchModal(true); }}
               className="primary">
               <Plus className="h-4 w-4" aria-hidden="true" /> {t('addSongBtn')}
+            </button>
+            <button disabled={!isConnected} onClick={() => { setSearchModalTab('playlists'); setShowSearchModal(true); }}
+              className="flex min-h-11 items-center gap-2 rounded-xl bg-party-control px-3 text-sm disabled:opacity-50">
+              <ListVideo className="h-4 w-4 text-party-accent" aria-hidden="true" /> {t('ytPlaylistsTitle')}
             </button>
             <button onClick={() => setShowQRModal(true)}
               className="flex min-h-11 items-center gap-2 rounded-xl bg-party-control px-3 text-sm">
@@ -367,11 +373,59 @@ export default function HostPage() {
 
       {showSearchModal && (
         <PartyDialog title={t('addSongHostModal')} onClose={() => setShowSearchModal(false)}>
-          <SearchBar karaoke={settings.karaoke} focusOnOpen
-            unavailableVideos={new Set(queue.map(track => track.videoId))}
-            requested={new Set(requests.map(track => track.videoId))} playing={currentTrack?.videoId} blocked={!isConnected}
-            onAddSong={(song) => addToQueue({ ...song, addedBy: 'Host (TV)' })}
-          />
+          <div className="mb-3 grid grid-cols-2 gap-1.5 rounded-xl bg-party-canvas p-1 border border-party-line" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={searchModalTab === 'songs'}
+              onClick={() => setSearchModalTab('songs')}
+              className={`flex min-h-10 items-center justify-center gap-2 rounded-lg text-sm font-medium transition-colors ${
+                searchModalTab === 'songs' ? 'bg-party-selected text-party-accent' : 'text-party-soft hover:text-party-ink'
+              }`}
+            >
+              <Search className="h-4 w-4" aria-hidden="true" />
+              {t('searchTab')}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={searchModalTab === 'playlists'}
+              onClick={() => setSearchModalTab('playlists')}
+              className={`flex min-h-10 items-center justify-center gap-2 rounded-lg text-sm font-medium transition-colors ${
+                searchModalTab === 'playlists' ? 'bg-party-selected text-party-accent' : 'text-party-soft hover:text-party-ink'
+              }`}
+            >
+              <ListVideo className="h-4 w-4" aria-hidden="true" />
+              {t('ytPlaylistsTitle')}
+            </button>
+          </div>
+
+          <div hidden={searchModalTab !== 'songs'}>
+            <SearchBar karaoke={settings.karaoke} focusOnOpen
+              unavailableVideos={new Set(queue.map(track => track.videoId))}
+              requested={new Set(requests.map(track => track.videoId))} playing={currentTrack?.videoId} blocked={!isConnected}
+              onAddSong={(song) => addToQueue({ ...song, addedBy: 'Host (TV)' })}
+            />
+          </div>
+          <div hidden={searchModalTab !== 'playlists'}>
+            <YouTubePlaylistSearch
+              isHost
+              karaoke={settings.karaoke}
+              unavailableVideos={new Set(queue.map(track => track.videoId))}
+              requested={new Set(requests.map(track => track.videoId))}
+              playing={currentTrack?.videoId}
+              blocked={!isConnected}
+              onAddSong={(song) => addToQueue({ ...song, addedBy: 'Host (TV)' })}
+              onQueuePlaylist={(tracks) => {
+                restorePlaylist(tracks);
+                setShowSearchModal(false);
+              }}
+              onStartAutoDj={(name, tracks) => {
+                setAutoDj(name, tracks);
+                setShowSearchModal(false);
+              }}
+            />
+          </div>
           <div className="mt-4 flex justify-end border-t border-party-line pt-3">
             <button onClick={() => setShowSearchModal(false)}
               className="min-h-11 rounded-lg bg-party-control px-4 text-sm">

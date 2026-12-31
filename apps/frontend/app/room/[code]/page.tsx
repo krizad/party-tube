@@ -2,12 +2,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { ListMusic, Search, UserRound, X, Mic2, Loader2 } from 'lucide-react';
+import { ListMusic, ListVideo, Search, UserRound, X, Mic2, Loader2 } from 'lucide-react';
 import { guestLimit, reactions, type GetRoomResponseDto, type QueueItem } from '@partytube/shared-types';
 import { usePartySocket } from '@/hooks/usePartySocket';
 import { Header } from '@/components/Header';
 import { LiveQueue } from '@/components/LiveQueue';
 import { SearchBar } from '@/components/SearchBar';
+import { YouTubePlaylistSearch } from '@/components/YouTubePlaylistSearch';
 import { NicknameModal } from '@/components/NicknameModal';
 import { MembersModal } from '@/components/MembersModal';
 import { QRCodeCard } from '@/components/QRCodeCard';
@@ -20,6 +21,7 @@ import { toast } from 'sonner';
 
 const tabs = [
   { key: 'searchTab', icon: Search },
+  { key: 'playlistTab', icon: ListVideo },
   { key: 'queueTab', icon: ListMusic },
   { key: 'mine', icon: UserRound },
 ] as const;
@@ -42,7 +44,7 @@ function GuestRoom({ code }: { code: string }) {
   const [preview, setPreview] = useState<number>();
   const [cooldown, setCooldown] = useState(false);
   const notified = useRef('');
-  const scroll = useRef<Record<Tab, number>>({ searchTab: 0, queueTab: 0, mine: 0 });
+  const scroll = useRef<Record<Tab, number>>({ searchTab: 0, playlistTab: 0, queueTab: 0, mine: 0 });
   const storage = 'partytube_name_' + code;
 
   useEffect(() => {
@@ -156,6 +158,19 @@ function GuestRoom({ code }: { code: string }) {
           unavailableVideos={new Set(queue.map(item => item.videoId))} requested={new Set(requests.map(item => item.videoId))}
           playing={currentTrack?.videoId} blocked={blocked} onAddSong={item => socket.addToQueue({ ...item, addedBy: nickname })} />
       </div>
+      <div hidden={tab !== 'playlistTab'}>
+        {count >= guestLimit && <p className="text-sm mb-2 text-party-bright">{t('limit')}</p>}
+        <YouTubePlaylistSearch
+          karaoke={settings.karaoke}
+          defaultSinger={nickname}
+          needsApproval={settings.guestApproval}
+          unavailableVideos={new Set(queue.map(item => item.videoId))}
+          requested={new Set(requests.map(item => item.videoId))}
+          playing={currentTrack?.videoId}
+          blocked={blocked}
+          onAddSong={item => socket.addToQueue({ ...item, addedBy: nickname })}
+        />
+      </div>
       {tab === 'mine' && <>
         <div className="flex justify-between items-center gap-2">
           <span className="truncate">{nickname} <small className="text-party-muted">{me?.requesterId?.slice(0, 4)}</small></span>
@@ -166,7 +181,7 @@ function GuestRoom({ code }: { code: string }) {
           <button className="icon-btn" disabled={!isConnected} aria-label={t('removeTooltip') + ' ' + item.title} onClick={() => socket.removeFromQueue(item.id)}><X size={19} /></button>
         </div>)}
       </>}
-      {tab !== 'searchTab' && <LiveQueue key={tab} queue={queue} history={socket.history}
+      {tab !== 'searchTab' && tab !== 'playlistTab' && <LiveQueue key={tab} queue={queue} history={socket.history}
         mine={tab === 'mine'} isHost={me?.coHost} requesterId={me?.requesterId} remaining={remaining}
         onSearch={() => go('searchTab')} blocked={blocked}
         onRemove={isConnected ? socket.removeFromQueue : undefined}

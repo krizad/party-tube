@@ -1,7 +1,12 @@
 import { BadRequestException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Innertube, UniversalCache } from 'youtubei.js';
 import { LRUCache } from 'lru-cache';
-import { SearchResultItem } from '@partytube/shared-types';
+import {
+  PlaylistImportResponseDto,
+  PlaylistSearchItem,
+  SearchPlaylistResponseDto,
+  SearchResultItem,
+} from '@partytube/shared-types';
 import * as https from 'node:https';
 
 @Injectable()
@@ -9,12 +14,22 @@ export class YoutubeService {
   private readonly logger = new Logger(YoutubeService.name);
   private innertube: Innertube | null = null;
   private readonly cache: LRUCache<string, SearchResultItem[]>;
+  private readonly playlistSearchCache: LRUCache<string, PlaylistSearchItem[]>;
+  private readonly playlistDetailCache: LRUCache<string, PlaylistImportResponseDto>;
   private readonly suggestionCache: LRUCache<string, string[]>;
 
   constructor() {
     this.cache = new LRUCache<string, SearchResultItem[]>({
       max: 500,
       ttl: 1000 * 60 * 15, // 15 minutes TTL
+    });
+    this.playlistSearchCache = new LRUCache<string, PlaylistSearchItem[]>({
+      max: 300,
+      ttl: 1000 * 60 * 15,
+    });
+    this.playlistDetailCache = new LRUCache<string, PlaylistImportResponseDto>({
+      max: 200,
+      ttl: 1000 * 60 * 15,
     });
     this.suggestionCache = new LRUCache<string, string[]>({
       max: 500,
@@ -209,6 +224,189 @@ export class YoutubeService {
     } catch (err: any) {
       this.logger.error(`YouTube search error for "${trimmedQuery}": ${err.message}`);
       throw new ServiceUnavailableException('YouTube search is temporarily unavailable');
+    }
+  }
+
+  private formatPlaylistSearchItem(item: any): PlaylistSearchItem | null {
+    const playlistId = String(item?.content_id || item?.id || '').trim();
+    if (!playlistId || !/^[\w-]+$/.test(playlistId)) return null;
+
+    const title =
+      item?.metadata?.title?.text ||
+      (typeof item?.title === 'object' ? item.title?.text : item?.title) ||
+      'Untitled Playlist';
+    const channelTitle =
+      item?.metadata?.metadata?.metadata_rows?.[0]?.metadata_parts?.[0]?.text?.text ||
+      item?.author?.name ||
+      'YouTube';
+    const thumbnailUrl =
+      item?.content_image?.primary_thumbnail?.image?.[0]?.url ||
+      item?.content_image?.image?.[0]?.url ||
+      item?.thumbnails?.[0]?.url ||
+      '';
+    const overlayBadges =
+      item?.content_image?.primary_thumbnail?.overlays?.[0]?.badges ||
+      item?.content_image?.overlays?.[0]?.badges ||
+      [];
+    const videoCountText =
+      overlayBadges?.[0]?.text ||
+      (typeof item?.video_count === 'object' ? item.video_count?.text : item?.video_count) ||
+      '';
+
+    return {
+      playlistId,
+      title: String(title).trim() || 'Untitled Playlist',
+      thumbnailUrl: String(thumbnailUrl),
+      channelTitle: String(channelTitle).trim() || 'YouTube',
+      videoCountText: String(videoCountText || '').trim(),
+      url: `https://www.youtube.com/playlist?list=${playlistId}`,
+    };
+  }
+
+  private formatPlaylistTrack(video: any): SearchResultItem | null {
+    const videoId = String(video?.content_id || video?.id || '').trim();
+    if (!/^[\w-]{11}$/.test(videoId)) return null;
+
+    const title =
+      video?.metadata?.title?.text ||
+      (typeof video?.title === 'object' ? video.title?.text : video?.title) ||
+      '';
+    if (!String(title).trim()) return null;
+
+    const channelTitle =
+      video?.metadata?.metadata?.metadata_rows?.[0]?.metadata_parts?.[0]?.text?.text ||
+      (typeof video?.author === 'object' ? video.author?.name : video?.author) ||
+      'Unknown Artist';
+
+    const badgeDuration = Array.isArray(video?.content_image?.overlays)
+      ? video.content_image.overlays
+          .flatMap((overlay: any) => overlay?.badges || [])
+          .map((badge: any) => badge?.text)
+          .find((text: unknown) => typeof text === 'string' && /^\d+(?::\d{2}){1,2}$/.test(text.trim()))
+      : undefined;
+    const durationText =
+      badgeDuration ||
+      (typeof video?.duration === 'object' ? video.duration?.text : video?.duration) ||
+      '0:00';
+    const durationSeconds =
+      typeof video?.duration === 'object' && typeof video.duration?.seconds === 'number'
+        ? video.duration.seconds
+        : this.parseDurationToSeconds(durationText);
+
+    const thumbnailUrl =
+      video?.content_image?.image?.[0]?.url ||
+      video?.thumbnails?.[0]?.url ||
+      `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
+    return {
+      videoId,
+      title: String(title).trim(),
+      thumbnailUrl: String(thumbnailUrl),
+      channelTitle: String(channelTitle).trim() || 'Unknown Artist',
+      duration: String(durationText).trim() || '0:00',
+      durationSeconds,
+      url: `https://www.youtube.com/watch?v=${videoId}`,
+    };
+  }
+
+  async searchPlaylists(query: string): Promise<SearchPlaylistResponseDto> {
+    const trimmedQuery = query.trim();
+    if (!trimmedQuery) {
+      return { query: '', results: [], cached: false };
+    }
+
+    const directPlaylistId = this.extractPlaylistId(trimmedQuery)
+      ?? (/^(?:PL|OLAK5uy_|RDCLAK5uy_|UU|LL|FL)[\w-]{10,}$/.test(trimmedQuery) ? trimmedQuery : null);
+    if (directPlaylistId) {
+      const detail = await this.getPlaylist(directPlaylistId);
+      const item: PlaylistSearchItem = {
+        playlistId: detail.playlistId,
+        title: detail.title,
+        thumbnailUrl: detail.thumbnailUrl || detail.videos[0]?.thumbnailUrl || '',
+        channelTitle: detail.channelTitle || 'YouTube',
+        videoCountText: String(detail.itemCount),
+        url: `https://www.youtube.com/playlist?list=${detail.playlistId}`,
+      };
+      return { query: trimmedQuery, results: [item], cached: false };
+    }
+    if (this.isYoutubeUrl(trimmedQuery)) {
+      throw new BadRequestException('Paste a YouTube playlist URL containing a list= parameter');
+    }
+
+    const cacheKey = `playlists:${trimmedQuery.toLowerCase()}`;
+    const cached = this.playlistSearchCache.get(cacheKey);
+    if (cached) {
+      return { query: trimmedQuery, results: cached, cached: true };
+    }
+
+    try {
+      const yt = await this.getInnertubeClient();
+      const searchResponse = await yt.search(trimmedQuery, { type: 'playlist' });
+      const rawItems: any[] = (searchResponse.results || []).filter(
+        (item: any) =>
+          item?.type === 'LockupView' ||
+          item?.type === 'Playlist' ||
+          item?.type === 'CompactPlaylist' ||
+          item?.type === 'GridPlaylist',
+      );
+      const seen = new Set<string>();
+      const results: PlaylistSearchItem[] = [];
+      for (const raw of rawItems) {
+        const formatted = this.formatPlaylistSearchItem(raw);
+        if (!formatted || seen.has(formatted.playlistId)) continue;
+        seen.add(formatted.playlistId);
+        results.push(formatted);
+        if (results.length >= 20) break;
+      }
+
+      this.playlistSearchCache.set(cacheKey, results);
+      return { query: trimmedQuery, results, cached: false };
+    } catch (err: any) {
+      this.logger.error(`YouTube playlist search error for "${trimmedQuery}": ${err.message}`);
+      throw new ServiceUnavailableException('YouTube playlist search is temporarily unavailable');
+    }
+  }
+
+  async getPlaylist(playlistId: string): Promise<PlaylistImportResponseDto> {
+    const cleanId = playlistId.trim();
+    if (!/^[\w-]+$/.test(cleanId)) {
+      throw new BadRequestException('Invalid YouTube playlist ID');
+    }
+
+    const cached = this.playlistDetailCache.get(cleanId);
+    if (cached) return cached;
+
+    try {
+      const yt = await this.getInnertubeClient();
+      const playlist = await yt.getPlaylist(cleanId);
+      const rawVideos: any[] = (playlist as any).videos || (playlist as any).items || [];
+      const seen = new Set<string>();
+      const videos: SearchResultItem[] = [];
+      for (const raw of rawVideos) {
+        const formatted = this.formatPlaylistTrack(raw);
+        if (!formatted || seen.has(formatted.videoId)) continue;
+        seen.add(formatted.videoId);
+        videos.push(formatted);
+        if (videos.length >= 50) break;
+      }
+
+      const info = (playlist as any).info;
+      const result: PlaylistImportResponseDto = {
+        playlistId: cleanId,
+        title: String(info?.title || 'YouTube Playlist').trim(),
+        channelTitle: String(info?.author?.name || 'YouTube').trim(),
+        thumbnailUrl:
+          info?.thumbnails?.[0]?.url ||
+          videos[0]?.thumbnailUrl ||
+          '',
+        itemCount: videos.length,
+        videos,
+      };
+      this.playlistDetailCache.set(cleanId, result);
+      return result;
+    } catch (err: any) {
+      this.logger.error(`YouTube playlist fetch error for "${cleanId}": ${err.message}`);
+      throw new ServiceUnavailableException('Could not load YouTube playlist');
     }
   }
 
