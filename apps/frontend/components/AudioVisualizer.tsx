@@ -6,23 +6,29 @@ interface AudioVisualizerProps {
   isPlaying: boolean;
 }
 
-export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({ isPlaying }) => {
-  const bars = [16, 28, 45, 20, 35, 50, 24, 40, 18, 30, 48, 22];
+const BARS = [45, 75, 100, 55, 85, 95, 65, 90, 50, 75, 100, 60];
 
+export const AudioVisualizer: React.FC<AudioVisualizerProps> = React.memo(({ isPlaying }) => {
   return (
-    <div className="flex items-end gap-1 h-8 px-2">
-      {bars.map((height, i) => (
+    <div
+      className="flex h-8 items-end gap-1 px-2 [contain:layout_style_paint]"
+      aria-hidden="true"
+    >
+      {BARS.map((heightPct, i) => (
         <div
           key={i}
-          className={`w-1.5 rounded-full bg-party-accent transition-all duration-300 ${
-            isPlaying ? 'animate-equalizer' : 'opacity-40'
+          className={`w-1.5 origin-bottom rounded-full bg-party-accent transition-opacity duration-200 ${
+            isPlaying ? 'motion-safe:animate-equalizer' : 'opacity-40'
           }`}
           style={{
-            height: isPlaying ? `${height}px` : '4px',
-            animationDelay: `${(i % 5) * 0.15}s`,
+            height: `${heightPct}%`,
+            transform: isPlaying ? undefined : 'scaleY(0.15)',
+            animationDelay: isPlaying ? `${(i % 5) * 0.15}s` : undefined,
           }}
         />
       ))}
     </div>
   );
-};
+});
+
+AudioVisualizer.displayName = 'AudioVisualizer';

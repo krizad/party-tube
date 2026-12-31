@@ -88,7 +88,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     setCheer(reaction);
     const now = Date.now();
     const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (!reducedMotion && now - lastConfettiRef.current >= 3000) {
+    if (!kioskMode && !reducedMotion && now - lastConfettiRef.current >= 3000) {
       lastConfettiRef.current = now;
       void confetti({
         particleCount: 22,
@@ -101,7 +101,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     }
     const timer = setTimeout(() => setCheer(undefined), 2000);
     return () => clearTimeout(timer);
-  }, [reaction]);
+  }, [reaction, kioskMode]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -120,6 +120,8 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   const skipSegmentsRef = useRef<SkipSegment[]>([]);
   const skippedSegmentsRef = useRef<Set<string>>(new Set());
   const loadedTrackId = useRef<string | null>(null);
+  const hideVideoRef = useRef(hideVideo);
+  const lastSavedAtRef = useRef(0);
   const playback = useRef({ currentTrack, onEnded, onSkip, onError, onPlaybackState, onTimeUpdate, isPlaying, t });
   const trackId = currentTrack?.id;
   const videoId = currentTrack?.videoId;
@@ -135,8 +137,11 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   }, [currentTrack, onEnded, onSkip, onError, onPlaybackState, onTimeUpdate, isPlaying, t]);
 
   const checkpointKey = `partytube_playback_${roomCode}`;
-  const savePosition = useCallback((id: string | null, time: number) => {
+  const savePosition = useCallback((id: string | null, time: number, force = false) => {
     if (!id || !Number.isFinite(time) || time < 0) return;
+    const now = performance.now();
+    if (!force && now - lastSavedAtRef.current < 5000) return;
+    lastSavedAtRef.current = now;
     try {
       localStorage.setItem(checkpointKey, JSON.stringify({ id, time }));
     } catch {
@@ -147,6 +152,26 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   // Playback timeline states
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [duration, setDuration] = useState<number>(0);
+
+  useEffect(() => {
+    hideVideoRef.current = hideVideo;
+    if (hideVideo) {
+      setCurrentTime(Math.floor(lastPosition.current));
+    }
+  }, [hideVideo]);
+
+  useEffect(() => {
+    const flushPosition = () => {
+      if (loadedTrackId.current && lastPosition.current > 0) {
+        savePosition(loadedTrackId.current, Math.floor(lastPosition.current), true);
+      }
+    };
+    window.addEventListener('pagehide', flushPosition);
+    return () => {
+      window.removeEventListener('pagehide', flushPosition);
+      flushPosition();
+    };
+  }, [savePosition]);
 
   // Controls visibility & auto-hide (after 3s of mouse inactivity)
   const [showControls, setShowControls] = useState(true);
@@ -345,23 +370,25 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             setSkipNotice(isOutro ? 'skippedOutroNotice' : 'skippedIntroNotice');
             if (isOutro) {
               setIsPlaying(false);
-              savePosition(loadedTrackId.current, 0);
+              savePosition(loadedTrackId.current, 0, true);
               playback.current.onEnded();
               return;
             }
             playerRef.current.seekTo(hit.end, true);
             lastPosition.current = hit.end;
-            setCurrentTime(Math.floor(hit.end));
-            savePosition(loadedTrackId.current, Math.floor(hit.end));
+            if (hideVideoRef.current) setCurrentTime(Math.floor(hit.end));
+            savePosition(loadedTrackId.current, Math.floor(hit.end), true);
             onTimeUpdate?.(Math.floor(hit.end), dur, true, true);
             return;
           }
         }
         lastPosition.current = position;
-        setCurrentTime(cur);
+        if (hideVideoRef.current) {
+          setCurrentTime((prev) => (prev === cur ? prev : cur));
+        }
         savePosition(loadedTrackId.current, cur);
         if (dur > 0) lastDuration.current = dur;
-        setDuration(dur);
+        setDuration((prev) => (prev === dur ? prev : dur));
         if (onTimeUpdate) {
           onTimeUpdate(cur, dur, false, true);
         }
@@ -378,8 +405,8 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     const player = playerRef.current;
     if (!player) return;
 
+    const state = player.getPlayerState?.();
     if (typeof syncPlaying === 'boolean') {
-      const state = player.getPlayerState?.();
       if (syncPlaying && state !== 1 && state !== 3) {
         paused.current = false;
         player.playVideo?.();
@@ -389,14 +416,14 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
       }
     }
 
-    if (typeof syncTime === 'number' && Number.isFinite(syncTime) && syncTime >= 0) {
+    if (state !== 3 && typeof syncTime === 'number' && Number.isFinite(syncTime) && syncTime >= 0) {
       const local = player.getCurrentTime?.();
       const now = Date.now();
-      if (typeof local === 'number' && Number.isFinite(local) && Math.abs(local - syncTime) > 2.5 && now - lastMirrorSeekRef.current >= 4000) {
+      if (typeof local === 'number' && Number.isFinite(local) && Math.abs(local - syncTime) > 3.5 && now - lastMirrorSeekRef.current >= 8000) {
         lastMirrorSeekRef.current = now;
         player.seekTo?.(syncTime, true);
         lastPosition.current = syncTime;
-        setCurrentTime(Math.floor(syncTime));
+        if (hideVideoRef.current) setCurrentTime(Math.floor(syncTime));
       }
     }
   }, [mirrorMode, isPlayerReady, trackId, syncTime, syncPlaying]);
@@ -486,7 +513,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             setIsBuffering(event.data === 3);
             if (event.data === 0) {
               setIsPlaying(false);
-              savePosition(loadedTrackId.current, 0);
+              savePosition(loadedTrackId.current, 0, true);
               latest.onEnded();
             } else if (event.data === 1) {
               paused.current = false;
@@ -495,7 +522,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
               setAutoplayBlocked(false);
               const dur = Math.floor(event.target.getDuration() || latest.currentTrack.durationSeconds || 0);
               if (dur > 0) lastDuration.current = dur;
-              setDuration(dur);
+              setDuration((prev) => (prev === dur ? prev : dur));
               latest.onPlaybackState?.('playing', event.target.getCurrentTime());
             } else if (event.data === 2) {
               paused.current = true;
@@ -503,7 +530,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
               const time = event.target.getCurrentTime();
               if (Number.isFinite(time) && time > 0) lastPosition.current = time;
               setCurrentTime(time);
-              savePosition(loadedTrackId.current, time);
+              savePosition(loadedTrackId.current, time, true);
               latest.onPlaybackState?.('paused', time);
             }
           },
@@ -552,7 +579,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
       }
       lastPosition.current = seekRequest.time;
       setCurrentTime(seekRequest.time);
-      savePosition(loadedTrackId.current, seekRequest.time);
+      savePosition(loadedTrackId.current, seekRequest.time, true);
       playback.current.onTimeUpdate?.(seekRequest.time, playerRef.current.getDuration() || playback.current.currentTrack?.durationSeconds || 0, true, playback.current.isPlaying);
     }
   }, [isPlayerReady, seekRequest, savePosition]);
@@ -655,7 +682,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
         }}
         className={`stage-video relative flex flex-col w-full ${
           kioskMode ? 'flex-1 min-h-0 rounded-none border-0' : displayMode ? 'aspect-video max-h-[calc(100dvh-5rem)] rounded-2xl border border-party-line' : 'aspect-video max-h-[70vh] rounded-2xl border border-party-line'
-        } bg-black overflow-hidden group transition-all duration-300`}
+        } bg-black overflow-hidden group`}
       >
         <div className="w-full h-full relative">
           <div className="w-full h-full">
@@ -734,7 +761,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             <button className="rounded-lg bg-party-control px-4 py-2 text-sm" onClick={() => {
               playerRef.current.seekTo(0, true);
               playerRef.current.playVideo();
-              savePosition(loadedTrackId.current, 0);
+              savePosition(loadedTrackId.current, 0, true);
               setResumeAt(null);
             }}>{t('restartTrack')}</button>
           </div>
@@ -747,7 +774,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             }`}
           >
             <div className="flex items-center gap-3">
-              <AudioVisualizer isPlaying={isPlaying} />
+              <AudioVisualizer isPlaying={isPlaying && showControls} />
               <div>
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-party-accent">{t('nowPlaying')}</span>
                 <h3 className="text-base sm:text-lg font-bold text-party-ink line-clamp-1">
