@@ -62,8 +62,8 @@ export default function DisplayPage() {
     onSeekCommand,
   });
 
-  const isPrimaryDisplay = roomState?.displayLeaseRequired ? keepDisplayPlayer : isPlaybackOwner;
-  const isMirrorDisplay = !isPrimaryDisplay && isConnected && !joinError && playbackDevice?.role === 'display';
+  const isPrimaryDisplay = isPlaybackOwner || (roomState?.displayLeaseRequired ? keepDisplayPlayer : false);
+  const isMirrorDisplay = !isPrimaryDisplay && isConnected && !joinError && playbackDevice?.role === 'display' && Boolean(playbackDevice.socketId);
   const showPlayer = isPrimaryDisplay || isMirrorDisplay;
   const noop = useCallback(() => {}, []);
   const checkpoint = playbackDevice?.checkpoint?.trackId === currentTrack?.id

@@ -158,14 +158,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const now = new Date();
     const until = now.getTime() + DISPLAY_LEASE_MS;
     const result = await this.prisma.room.updateMany({
-      where: {
-        code: roomCode,
-        OR: [
-          { displaySessionId: session.displaySessionId },
-          { displayLeaseUntil: null },
-          { displayLeaseUntil: { lte: now } },
-        ],
-      },
+      where: { code: roomCode },
       data: { displaySessionId: session.displaySessionId, displayLeaseUntil: new Date(until) },
     });
     if (!result.count || !this.isPlaybackDevice(client, roomCode)) return;

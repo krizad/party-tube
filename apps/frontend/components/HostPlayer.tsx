@@ -134,6 +134,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   const mirrorModeRef = useRef(mirrorMode);
   const kioskModeRef = useRef(kioskMode);
   const celebratedTrackIdRef = useRef<string | null>(null);
+  const endedRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSavedAtRef = useRef(0);
   const playback = useRef({ currentTrack, onEnded, onSkip, onError, onPlaybackState, onTimeUpdate, isPlaying, t });
   const trackId = currentTrack?.id;
@@ -152,6 +153,10 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     return () => {
       detach();
       stopEndApplause();
+      if (endedRetryTimerRef.current) {
+        clearTimeout(endedRetryTimerRef.current);
+        endedRetryTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -318,7 +323,32 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     player?.destroy?.();
   }, []);
 
+  const clearEndedRetry = useCallback(() => {
+    if (endedRetryTimerRef.current) {
+      clearTimeout(endedRetryTimerRef.current);
+      endedRetryTimerRef.current = null;
+    }
+  }, []);
+
+  const finishCurrentTrack = useCallback((endedTime?: number) => {
+    const latest = playback.current;
+    const finishedId = loadedTrackId.current;
+    if (!finishedId || !latest.currentTrack || latest.currentTrack.id !== finishedId) return;
+    setIsPlaying(false);
+    savePosition(finishedId, 0, true);
+    triggerEndApplause(latest.currentTrack, endedTime);
+    latest.onEnded();
+    clearEndedRetry();
+    endedRetryTimerRef.current = setTimeout(() => {
+      endedRetryTimerRef.current = null;
+      if (playback.current.currentTrack?.id === finishedId && loadedTrackId.current === finishedId) {
+        playback.current.onEnded();
+      }
+    }, 3000);
+  }, [clearEndedRetry, savePosition, triggerEndApplause]);
+
   useEffect(() => {
+    clearEndedRetry();
     paused.current = false;
     setIsBuffering(false);
     setCountdown(null);
@@ -426,6 +456,11 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     const interval = setInterval(() => {
       const player = playerRef.current;
       if (loadedTrackId.current !== trackId || paused.current || !player) return;
+      const state = player.getPlayerState?.();
+      if (state === 0) {
+        finishCurrentTrack(player.getCurrentTime?.());
+        return;
+      }
       const position = player.getCurrentTime?.();
       const now = performance.now();
       if (Number.isFinite(position) && position > 0 && Math.abs(position - previous) >= 0.1) {
@@ -434,11 +469,15 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
         lastProgress = now;
       } else if (now - lastProgress >= STALL_TIMEOUT_MS) {
         lastProgress = now;
-        recoverPlayback();
+        if (lastDuration.current > 0 && lastPosition.current >= lastDuration.current - 1.5) {
+          finishCurrentTrack(lastPosition.current);
+        } else {
+          recoverPlayback();
+        }
       }
     }, 1000);
     return () => clearInterval(interval);
-  }, [trackId, isPlaying, isBuffering, playbackFailed, recoverPlayback]);
+  }, [trackId, isPlaying, isBuffering, playbackFailed, recoverPlayback, finishCurrentTrack]);
 
   // Periodic time polling while playing
   useEffect(() => {
@@ -447,6 +486,10 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     const interval = setInterval(() => {
       if (playerRef.current && playerRef.current.getCurrentTime) {
         if (trackId !== loadedTrackId.current) return;
+        if (playerRef.current.getPlayerState?.() === 0) {
+          finishCurrentTrack(playerRef.current.getCurrentTime());
+          return;
+        }
         const position = playerRef.current.getCurrentTime();
         // While reloading, the IFrame API can report zero before media is ready.
         if (!Number.isFinite(position) || position <= 0) return;
@@ -464,10 +507,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             const isOutro = dur > 0 && hit.end >= dur - 2;
             setSkipNotice(isOutro ? 'skippedOutroNotice' : 'skippedIntroNotice');
             if (isOutro) {
-              setIsPlaying(false);
-              savePosition(loadedTrackId.current, 0, true);
-              triggerEndApplause(playback.current.currentTrack, position);
-              playback.current.onEnded();
+              finishCurrentTrack(position);
               return;
             }
             playerRef.current.seekTo(hit.end, true);
@@ -492,7 +532,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [isPlaying, trackId, trackDuration, onTimeUpdate, savePosition, skipIntro, mirrorMode, triggerEndApplause]);
+  }, [isPlaying, trackId, trackDuration, onTimeUpdate, savePosition, skipIntro, mirrorMode, finishCurrentTrack]);
 
   // Secondary/mirror TV displays stay synced to the primary TV timeline and play state.
   const lastMirrorSeekRef = useRef(0);
@@ -529,8 +569,10 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     if (!isApiReady) return;
 
     if (!trackId || !videoId) {
+      clearEndedRetry();
       if (isPlayerReady && loadedTrackId.current !== null) {
         playerRef.current.stopVideo?.();
+        playerRef.current.clearVideo?.();
         loadedTrackId.current = null;
       }
       setIsPlaying(false);
@@ -608,10 +650,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
             if (!latest.currentTrack || latest.currentTrack.id !== loadedTrackId.current) return;
             setIsBuffering(event.data === 3);
             if (event.data === 0) {
-              setIsPlaying(false);
-              savePosition(loadedTrackId.current, 0, true);
-              triggerEndApplause(latest.currentTrack, event.target.getCurrentTime?.());
-              latest.onEnded();
+              finishCurrentTrack(event.target.getCurrentTime?.());
             } else if (event.data === 1) {
               paused.current = false;
               setPlaybackFailed(false);
@@ -622,9 +661,14 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
               setDuration((prev) => (prev === dur ? prev : dur));
               latest.onPlaybackState?.('playing', event.target.getCurrentTime());
             } else if (event.data === 2) {
+              const time = event.target.getCurrentTime();
+              const dur = event.target.getDuration?.() || lastDuration.current || latest.currentTrack.durationSeconds || 0;
+              if (!paused.current && dur > 0 && Number.isFinite(time) && time >= dur - 0.8) {
+                finishCurrentTrack(time);
+                return;
+              }
               paused.current = true;
               setIsPlaying(false);
-              const time = event.target.getCurrentTime();
               if (Number.isFinite(time) && time > 0) lastPosition.current = time;
               setCurrentTime(time);
               savePosition(loadedTrackId.current, time, true);
@@ -661,7 +705,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
         console.error('Error loading video by ID:', err);
       }
     }
-  }, [trackId, videoId, isApiReady, isPlayerReady, checkpointKey, savePosition, displayMode, recoverPlayback, triggerEndApplause]);
+  }, [trackId, videoId, isApiReady, isPlayerReady, checkpointKey, savePosition, displayMode, recoverPlayback, clearEndedRetry, finishCurrentTrack]);
 
   useEffect(() => {
     if (isPlayerReady && seekRequest && loadedTrackId.current !== null) {

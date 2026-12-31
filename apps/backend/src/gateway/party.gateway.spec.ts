@@ -18,6 +18,7 @@ describe('PartyGateway room and playback state', () => {
   let getQueue: jest.Mock;
   let getCurrentTrack: jest.Mock;
   let findRoom: jest.Mock;
+  let updateRoom: jest.Mock;
   let writeCheckpoint: jest.Mock;
 
   beforeEach(async () => {
@@ -25,6 +26,7 @@ describe('PartyGateway room and playback state', () => {
     skipTrack = jest.fn().mockResolvedValue(null);
     createSession = jest.fn();
     findRoom = jest.fn().mockResolvedValue(room);
+    updateRoom = jest.fn().mockResolvedValue({ count: 1 });
     writeCheckpoint = jest.fn().mockResolvedValue({ count: 1 });
     emitToRoom = jest.fn();
     reorderQueue = jest.fn();
@@ -37,7 +39,7 @@ describe('PartyGateway room and playback state', () => {
         {
           provide: PrismaService,
           useValue: {
-            room: { findUnique: findRoom, updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+            room: { findUnique: findRoom, updateMany: updateRoom },
             queueItem: { updateMany: writeCheckpoint },
             guestSession: { create: createSession, deleteMany: jest.fn() },
           },
@@ -603,6 +605,55 @@ describe('PartyGateway room and playback state', () => {
       hostToken: room.hostToken,
       to: 'Top',
     });
+  });
+
+  it('clears the TV screen to idle when the last song ends and lets a replacement TV take over the DB lease immediately', async () => {
+    const track = { id: 'last-track', status: 'PLAYING', durationSeconds: 120 };
+    await gateway.handleJoinRoom(socket, {
+      roomCode: room.code, nickname: 'Host', role: 'host', hostToken: room.hostToken,
+    });
+    const displayToken = (socket.emit as jest.Mock).mock.calls.find(([event]) => event === 'host:display_token')?.[1];
+
+    // Simulate a previous disconnected TV session still holding a DB lease.
+    findRoom.mockResolvedValue({
+      ...room,
+      displaySessionId: 'old-dead-tv',
+      displayLeaseUntil: new Date(Date.now() + 45_000),
+    });
+    updateRoom.mockResolvedValue({ count: 1 });
+    const replacementTv = {
+      id: 'tv-replacement', connected: true, join: jest.fn(), emit: jest.fn(),
+      to: jest.fn().mockReturnValue({ emit: emitToRoom }),
+    } as unknown as Socket;
+    await gateway.handleJoinRoom(replacementTv, {
+      roomCode: room.code, nickname: 'TV', role: 'display', displayToken, displaySessionId: 'new-tv-session',
+    });
+
+    expect(updateRoom).toHaveBeenCalledWith(expect.objectContaining({
+      where: { code: room.code },
+      data: expect.objectContaining({ displaySessionId: 'new-tv-session' }),
+    }));
+    expect(replacementTv.emit).toHaveBeenCalledWith('player:display_lease', expect.objectContaining({
+      validForMs: expect.any(Number),
+    }));
+
+    // When the last song ends with no next track, TV receives track: null and room:state with currentTrack: null.
+    getQueue.mockResolvedValueOnce([]);
+    advanceTrack.mockResolvedValueOnce(null);
+    emitToRoom.mockClear();
+    await gateway.handlePlayerStateChange(replacementTv, {
+      roomCode: room.code, trackId: track.id, state: 'ended', currentTime: 0,
+    });
+
+    expect(advanceTrack).toHaveBeenCalledWith(room.id, track.id);
+    expect(emitToRoom).toHaveBeenCalledWith('track:now_playing', expect.objectContaining({
+      track: null,
+      isPlaying: false,
+    }));
+    expect(emitToRoom).toHaveBeenCalledWith('room:state', expect.objectContaining({
+      currentTrack: null,
+      isPlaying: false,
+    }));
   });
 
 });
