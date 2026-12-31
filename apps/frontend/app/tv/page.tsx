@@ -97,21 +97,21 @@ export default function TvPairPage() {
   const pairQrUrl = origin && pairCode ? `${origin}/?tv=${encodeURIComponent(pairCode)}` : '';
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col justify-between gap-6 bg-party-canvas px-6 py-6 sm:px-12 sm:py-10">
-      <header className="flex items-center justify-between gap-4">
+    <main className="mx-auto flex h-dvh w-full max-w-6xl flex-col justify-between gap-3 overflow-hidden bg-party-canvas px-5 py-4 sm:px-8 sm:py-5">
+      <header className="flex shrink-0 items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="grid h-12 w-12 place-items-center rounded-2xl bg-party-accent text-party-canvas">
-            <Tv className="h-7 w-7" aria-hidden="true" />
+          <div className="grid h-10 w-10 place-items-center rounded-xl bg-party-accent text-party-canvas">
+            <Tv className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
-            <p className="text-2xl font-bold tracking-tight text-party-ink">PartyTube</p>
-            <p className="text-sm text-party-soft">{t('tvModeTitle')}</p>
+            <p className="text-lg font-bold leading-tight tracking-tight text-party-ink sm:text-xl">PartyTube</p>
+            <p className="text-xs text-party-soft sm:text-sm">{t('tvModeTitle')}</p>
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
           <span
             role="status"
-            className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium ${
+            className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium sm:text-sm ${
               connected
                 ? 'border-party-line bg-party-card text-party-success'
                 : 'border-party-line bg-party-card text-party-danger'
@@ -122,7 +122,7 @@ export default function TvPairPage() {
           </span>
           <button
             type="button"
-            className="secondary"
+            className="secondary min-h-9 px-3 py-1.5 text-xs sm:text-sm"
             onClick={() => setLanguage(language === 'th' ? 'en' : 'th')}
           >
             {language === 'th' ? 'EN' : 'ไทย'}
@@ -130,52 +130,53 @@ export default function TvPairPage() {
         </div>
       </header>
 
-      <section className="grid grid-cols-1 items-center gap-8 rounded-3xl border border-party-line bg-party-card p-6 sm:p-10 lg:grid-cols-12">
-        <div className="flex flex-col items-center justify-center lg:col-span-5">
-          <div className="rounded-3xl bg-white p-5 shadow-lg">
+      {/* Android TV WebView often uses 960x540 CSS px at 2x DPI, so switch to 2-column at sm (640px) */}
+      <section className="grid min-h-0 flex-1 grid-cols-1 items-center gap-5 rounded-3xl border border-party-line bg-party-card p-5 sm:grid-cols-12 sm:gap-7 sm:p-7">
+        <div className="flex flex-col items-center justify-center sm:col-span-5">
+          <div className="aspect-square w-[min(44dvh,230px)] max-w-full rounded-2xl bg-white p-3 shadow-lg">
             {pairQrUrl ? (
-              <QRCodeSVG value={pairQrUrl} size={260} level="M" marginSize={2} title={t('tvPairCodeTitle')} />
+              <QRCodeSVG value={pairQrUrl} size={256} level="M" marginSize={2} className="h-full w-full" title={t('tvPairCodeTitle')} />
             ) : (
-              <div className="grid h-[260px] w-[260px] place-items-center text-sm text-neutral-500">
+              <div className="grid h-full w-full place-items-center text-sm text-neutral-500">
                 {t('tvConnecting')}
               </div>
             )}
           </div>
         </div>
 
-        <div className="flex flex-col items-center text-center lg:col-span-7 lg:items-start lg:text-left">
-          <p className="text-sm font-semibold uppercase tracking-[0.2em] text-party-soft">
+        <div className="flex min-w-0 flex-col items-center text-center sm:col-span-7 sm:items-start sm:text-left">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-party-soft sm:text-sm">
             {t('tvPairCodeTitle')}
           </p>
           <div
-            className="mt-3 rounded-2xl border border-party-line bg-party-canvas px-8 py-4 font-mono text-5xl font-bold tracking-[0.22em] text-party-accent sm:text-7xl"
+            className="mt-2 rounded-2xl border border-party-line bg-party-canvas px-5 py-2.5 font-mono text-[clamp(2rem,8dvh,4.25rem)] font-bold leading-none tracking-[0.2em] text-party-accent sm:px-7 sm:py-3.5"
             aria-live="polite"
           >
             {formattedCode}
           </div>
 
-          <div className="mt-6 space-y-2 text-base text-party-soft sm:text-xl">
+          <div className="mt-4 space-y-1.5 text-sm text-party-soft sm:text-base">
             <p>{t('tvPairStep1')}</p>
             <p>{t('tvPairStep2')}</p>
           </div>
 
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5 sm:justify-start">
             <button
               type="button"
               onClick={requestNewCode}
               disabled={!connected}
-              className="secondary px-5 py-3 text-base"
+              className="secondary px-4 py-2 text-sm"
             >
-              <RefreshCw className="h-5 w-5" aria-hidden="true" />
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
               {t('tvPairRefresh')}
             </button>
             {isAndroidApp && (
               <button
                 type="button"
                 onClick={() => window.PartyTubeAndroid?.openSettings?.()}
-                className="secondary px-5 py-3 text-base"
+                className="secondary px-4 py-2 text-sm"
               >
-                <Settings className="h-5 w-5" aria-hidden="true" />
+                <Settings className="h-4 w-4" aria-hidden="true" />
                 {t('tvPairServerSettings')}
               </button>
             )}
@@ -183,7 +184,7 @@ export default function TvPairPage() {
         </div>
       </section>
 
-      <footer className="flex flex-wrap items-center justify-between gap-2 text-sm text-party-muted">
+      <footer className="hidden shrink-0 items-center justify-between gap-2 text-xs text-party-muted sm:flex">
         <span>{origin ? `${origin}/tv` : ''}</span>
         <span>{t('tvPairHelp')}</span>
       </footer>

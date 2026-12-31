@@ -87,38 +87,74 @@ export default function LandingPage() {
           <p>{t('intro')}</p>
         </div>
         <div className="w-full min-w-0">
-          {tvPairCode && (
-            <div className="mb-3 flex items-start justify-between gap-3 rounded-xl border border-party-accent/40 bg-party-selected p-3.5 text-sm text-party-ink">
-              <div className="flex items-start gap-2.5">
-                <Tv className="mt-0.5 h-5 w-5 shrink-0 text-party-accent" aria-hidden="true" />
-                <p>{t('tvPairBanner', { code: tvPairCode })}</p>
+          {tvPairCode ? (
+            <section className="panel space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-party-selected text-party-accent">
+                    <Tv className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <h2 className="font-semibold text-party-ink">
+                      {t('tvPairReadyTitle', { code: `${tvPairCode.slice(0, 3)} ${tvPairCode.slice(3)}` })}
+                    </h2>
+                    <p className="text-sm text-party-soft">{t('tvPairReadyDesc')}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="shrink-0 text-xs font-medium text-party-soft hover:text-party-ink"
+                  onClick={() => setTvPairCode('')}
+                >
+                  {t('tvPairClear')}
+                </button>
               </div>
               <button
+                disabled={busy}
+                className="primary w-full"
                 type="button"
-                className="shrink-0 text-xs font-medium text-party-soft hover:text-party-ink"
-                onClick={() => setTvPairCode('')}
+                onClick={() => { setError(''); setCreating(true); }}
               >
-                {t('tvPairClear')}
+                <Tv size={18} /> {t('tvPairCreateNow')}
               </button>
-            </div>
+              {recent.some(r => r.host) && (
+                <div className="border-t border-party-line pt-3">
+                  <p className="mb-1 text-xs font-medium text-party-soft">{t('tvPairOrRecentHost')}</p>
+                  {recent.filter(r => r.host).map(r => (
+                    <button
+                      key={r.code}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => join(r.code, true)}
+                      className="flex w-full items-center justify-between rounded-lg px-2 py-2.5 text-left hover:bg-party-control"
+                    >
+                      <span className="min-w-0 truncate font-medium">{r.title}</span>
+                      <span className="ml-2 shrink-0 font-mono text-xs text-party-accent">{r.code}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {error && <p role="alert" className="error">{error}</p>}
+            </section>
+          ) : (
+            <form className="panel space-y-3" onSubmit={e => { e.preventDefault(); void join(code); }}>
+              <label htmlFor="room-code" className="block text-sm font-medium">{t('roomCodeLabel')}</label>
+              <input id="room-code" autoCapitalize="characters" autoComplete="off" spellCheck={false} placeholder="JLGYZ7"
+                className="field text-center font-mono !text-3xl tracking-[.22em] uppercase" value={code} disabled={busy}
+                onChange={e => { setCode(normalizeCode(e.target.value).slice(0, 12)); setError(''); }} />
+              {!creating && error && <p role="alert" className="error">{error}</p>}
+              <button disabled={busy || !code} className="primary w-full">
+                {busy && !creating ? <Loader2 className="animate-spin" /> : <>{t('join')} <ArrowRight size={18} /></>}
+              </button>
+              <button disabled={busy} className="secondary w-full" type="button" onClick={() => { setError(''); setCreating(true); }}>
+                <Tv size={18} /> {t('create')}
+              </button>
+              <Link href="/tv" className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg text-sm text-party-soft hover:bg-party-control hover:text-party-ink">
+                <Monitor size={16} /> {t('tvModeLink')}
+              </Link>
+            </form>
           )}
-          <form className="panel space-y-3" onSubmit={e => { e.preventDefault(); void join(code); }}>
-            <label htmlFor="room-code" className="block text-sm font-medium">{t('roomCodeLabel')}</label>
-            <input id="room-code" autoCapitalize="characters" autoComplete="off" spellCheck={false} placeholder="JLGYZ7"
-              className="field text-center font-mono !text-3xl tracking-[.22em] uppercase" value={code} disabled={busy}
-              onChange={e => { setCode(normalizeCode(e.target.value).slice(0, 12)); setError(''); }} />
-            {!creating && error && <p role="alert" className="error">{error}</p>}
-            <button disabled={busy || !code} className="primary w-full">
-              {busy && !creating ? <Loader2 className="animate-spin" /> : <>{t('join')} <ArrowRight size={18} /></>}
-            </button>
-            <button disabled={busy} className="secondary w-full" type="button" onClick={() => { setError(''); setCreating(true); }}>
-              <Tv size={18} /> {t('create')}
-            </button>
-            <Link href="/tv" className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg text-sm text-party-soft hover:bg-party-control hover:text-party-ink">
-              <Monitor size={16} /> {t('tvModeLink')}
-            </Link>
-          </form>
-          {recent.length > 0 && <section className="mt-6">
+          {!tvPairCode && recent.length > 0 && <section className="mt-6">
             <h2 className="flex items-center gap-2 text-sm text-party-soft"><History size={16} />{t('recent')}</h2>
             {recent.map(r => <div className="flex items-center border-b border-party-line" key={r.code + r.host}>
               <button className="min-w-0 flex-1 text-left py-3" disabled={busy} onClick={() => join(r.code, r.host)}>
