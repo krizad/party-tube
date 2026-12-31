@@ -7,13 +7,15 @@ import {
   WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
-import { randomUUID, createHmac, timingSafeEqual } from 'node:crypto';
+import { randomUUID, randomInt, createHmac, timingSafeEqual } from 'node:crypto';
 import { Server, Socket } from 'socket.io';
 import { HttpException, Logger, NotFoundException } from '@nestjs/common';
 import { requesterKey, fairQueueOrder, QueueService } from '../queue/queue.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AddQueueItemPayload,
+  HostPairTvAck,
+  HostPairTvPayload,
   JoinRoomPayload,
   PlayerSeekPayload,
   ParticipantRole,
@@ -27,12 +29,15 @@ import {
   RoomMember,
   RoomSettings,
   SkipVote,
+  TvPairCodePayload,
   reactions,
   defaultRoomSettings,
 } from '@partytube/shared-types';
 
 const DISPLAY_LEASE_MS = 60_000;
 const CHECKPOINT_INTERVAL_MS = 8_000;
+const TV_PAIR_TTL_MS = 10 * 60 * 1000;
+const PAIR_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 interface PlaybackState {
   trackId?: string;
@@ -62,6 +67,8 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private readonly checkpointWrites = new Map<string, Promise<void>>();
   private readonly lastCheckpoint = new Map<string, { trackId: string; time: number }>();
   private readonly displayReservations = new Map<string, { sessionId: string; until: number; timer: NodeJS.Timeout }>();
+  private readonly tvPairings = new Map<string, { socketId: string; expiresAt: number; timer: NodeJS.Timeout }>();
+  private readonly socketPairCode = new Map<string, string>();
   private roomMembers = new Map<string, Map<string, RoomMember>>();
 
   constructor(
@@ -75,6 +82,7 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   async handleDisconnect(client: Socket) {
     this.logger.log(`Client disconnected: ${client.id}`);
+    this.clearTvPairing(client.id);
     const session = this.socketRoomMap.get(client.id);
     if (!session) return;
 
@@ -203,6 +211,80 @@ export class PartyGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   private displayToken(hostToken: string) {
     return createHmac('sha256', hostToken).update('partytube:display:v1').digest('hex');
+  }
+
+  private clearTvPairing(socketId: string) {
+    const code = this.socketPairCode.get(socketId);
+    if (!code) return;
+    this.socketPairCode.delete(socketId);
+    const entry = this.tvPairings.get(code);
+    if (entry?.socketId === socketId) {
+      clearTimeout(entry.timer);
+      this.tvPairings.delete(code);
+    }
+  }
+
+  private generatePairCode(): string {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      let code = '';
+      for (let i = 0; i < 6; i++) {
+        code += PAIR_CODE_ALPHABET[randomInt(PAIR_CODE_ALPHABET.length)];
+      }
+      if (!this.tvPairings.has(code)) return code;
+    }
+    throw new Error('Could not allocate unique TV pairing code');
+  }
+
+  @SubscribeMessage('tv:register_pair')
+  handleRegisterTvPair(@ConnectedSocket() client: Socket): TvPairCodePayload {
+    this.clearTvPairing(client.id);
+    const code = this.generatePairCode();
+    const expiresAt = Date.now() + TV_PAIR_TTL_MS;
+    const timer = setTimeout(() => {
+      const current = this.tvPairings.get(code);
+      if (current?.socketId === client.id) {
+        this.tvPairings.delete(code);
+        if (this.socketPairCode.get(client.id) === code) {
+          this.socketPairCode.delete(client.id);
+        }
+      }
+    }, TV_PAIR_TTL_MS);
+    timer.unref();
+    this.tvPairings.set(code, { socketId: client.id, expiresAt, timer });
+    this.socketPairCode.set(client.id, code);
+    const payload: TvPairCodePayload = { code, expiresAt };
+    client.emit('tv:pair_code', payload);
+    return payload;
+  }
+
+  @SubscribeMessage('host:pair_tv')
+  async handleHostPairTv(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: HostPairTvPayload,
+  ): Promise<HostPairTvAck> {
+    const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
+    const pairCode = typeof payload?.pairCode === 'string'
+      ? payload.pairCode.trim().toUpperCase().replace(/[\s-]/g, '')
+      : '';
+    if (!this.requireHostSession(client, roomCode)) {
+      return { ok: false, error: 'UNAUTHORIZED_HOST' };
+    }
+    const entry = this.tvPairings.get(pairCode);
+    if (!entry || entry.expiresAt <= Date.now()) {
+      if (entry) this.clearTvPairing(entry.socketId);
+      return { ok: false, error: 'INVALID_PAIR_CODE' };
+    }
+    const room = await this.prisma.room.findUnique({ where: { code: roomCode } });
+    if (!room || (room.status && room.status !== 'ACTIVE')) {
+      return { ok: false, error: 'ROOM_NOT_FOUND' };
+    }
+    this.clearTvPairing(entry.socketId);
+    this.server.to(entry.socketId).emit('tv:paired', {
+      roomCode: room.code,
+      displayToken: this.displayToken(room.hostToken),
+      title: room.title,
+    });
+    return { ok: true };
   }
 
   private validDisplayToken(token: string | undefined, hostToken: string) {

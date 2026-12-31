@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Vinyl gold disc matching PartyTube web icon -->
+    <path
+        android:fillColor="#F4BC59"
+        android:pathData="M54,23a31,31 0,1 0,0 62a31,31 0,1 0,0 -62z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#121212"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M31,54A23,23 0,0 1,54 31M77,54A23,23 0,0 1,54 77" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#121212"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M38,54A16,16 0,0 1,54 38M70,54A16,16 0,0 1,54 70" />
+    <path
+        android:fillColor="#121212"
+        android:pathData="M54,45a9,9 0,1 0,0 18a9,9 0,1 0,0 -18z" />
+    <path
+        android:fillColor="#F4BC59"
+        android:pathData="M54,51.5a2.5,2.5 0,1 0,0 5a2.5,2.5 0,1 0,0 -5z" />
+</vector>

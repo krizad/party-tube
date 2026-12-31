@@ -308,4 +308,61 @@ describe('PartyGateway room and playback state', () => {
     });
   });
 
+  it('pairs a waiting TV display with a host room using a one-time pairing code', async () => {
+    await gateway.handleJoinRoom(socket, {
+      roomCode: room.code, nickname: 'Host', role: 'host', hostToken: room.hostToken,
+    });
+    const hostDisplayToken = (socket.emit as jest.Mock).mock.calls.find(([event]) => event === 'host:display_token')?.[1];
+
+    const tv = {
+      id: 'tv-waiting', connected: true, join: jest.fn(), emit: jest.fn(),
+      to: jest.fn().mockReturnValue({ emit: emitToRoom }),
+    } as unknown as Socket;
+    const registered = gateway.handleRegisterTvPair(tv);
+    expect(registered.code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+    expect(tv.emit).toHaveBeenCalledWith('tv:pair_code', registered);
+
+    const result = await gateway.handleHostPairTv(socket, {
+      roomCode: room.code,
+      pairCode: ` ${registered.code.slice(0, 3)}-${registered.code.slice(3)} `,
+    });
+    expect(result).toEqual({ ok: true });
+    expect(gateway.server.to).toHaveBeenCalledWith('tv-waiting');
+    expect(emitToRoom).toHaveBeenCalledWith('tv:paired', {
+      roomCode: room.code,
+      displayToken: hostDisplayToken,
+      title: undefined,
+    });
+
+    const replay = await gateway.handleHostPairTv(socket, {
+      roomCode: room.code,
+      pairCode: registered.code,
+    });
+    expect(replay).toEqual({ ok: false, error: 'INVALID_PAIR_CODE' });
+  });
+
+  it('rejects TV pairing from non-hosts and clears codes on TV disconnect', async () => {
+    const tv = {
+      id: 'tv-temp', connected: true, join: jest.fn(), emit: jest.fn(),
+      to: jest.fn().mockReturnValue({ emit: emitToRoom }),
+    } as unknown as Socket;
+    const registered = gateway.handleRegisterTvPair(tv);
+
+    const unauthorized = await gateway.handleHostPairTv(socket, {
+      roomCode: room.code,
+      pairCode: registered.code,
+    });
+    expect(unauthorized).toEqual({ ok: false, error: 'UNAUTHORIZED_HOST' });
+
+    await gateway.handleDisconnect(tv);
+    await gateway.handleJoinRoom(socket, {
+      roomCode: room.code, nickname: 'Host', role: 'host', hostToken: room.hostToken,
+    });
+    const afterDisconnect = await gateway.handleHostPairTv(socket, {
+      roomCode: room.code,
+      pairCode: registered.code,
+    });
+    expect(afterDisconnect).toEqual({ ok: false, error: 'INVALID_PAIR_CODE' });
+  });
+
 });

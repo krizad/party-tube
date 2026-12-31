@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Mic2, Music2, Radio, Tv, X, Loader2, History } from 'lucide-react';
+import { ArrowRight, Mic2, Music2, Radio, Tv, Monitor, X, Loader2, History } from 'lucide-react';
 import { roomPresets, type RoomPreset } from '@partytube/shared-types';
 import { createRoom, getRoom, RoomUnavailable } from '@/lib/api';
 import { readList, saveList, roomKey, type RecentRoom, normalizeCode, validCode } from '@/lib/party';
@@ -16,6 +17,7 @@ export default function LandingPage() {
   const router = useRouter();
   const { t } = useTranslation();
   const [code, setCode] = useState('');
+  const [tvPairCode, setTvPairCode] = useState('');
   const [recent, setRecent] = useState<RecentRoom[]>([]);
   const [title, setTitle] = useState('');
   const [creating, setCreating] = useState(false);
@@ -25,8 +27,14 @@ export default function LandingPage() {
 
   useEffect(() => {
     setRecent(readList<RecentRoom>(roomKey).filter(r => validCode(r.code)));
-    const edit = new URLSearchParams(window.location.search).get('code');
+    const params = new URLSearchParams(window.location.search);
+    const edit = params.get('code');
     if (edit) setCode(normalizeCode(edit).slice(0, 6));
+    const tv = params.get('tv');
+    if (tv) {
+      const normalized = normalizeCode(tv).slice(0, 6);
+      if (validCode(normalized)) setTvPairCode(normalized);
+    }
   }, []);
 
   async function join(value: string, host = false) {
@@ -42,7 +50,8 @@ export default function LandingPage() {
         setBusy(false);
         return;
       }
-      router.push('/' + (host ? 'host' : 'room') + '/' + value);
+      const pairSuffix = host && tvPairCode ? `?pair=${encodeURIComponent(tvPairCode)}` : '';
+      router.push('/' + (host ? 'host' : 'room') + '/' + value + pairSuffix);
     } catch (err) {
       setError(t(err instanceof RoomUnavailable ? 'missing' : 'offline'));
       setBusy(false);
@@ -60,7 +69,8 @@ export default function LandingPage() {
       } catch {
         sessionStorage.setItem('partytube_host_token_' + room.code, room.hostToken);
       }
-      router.push('/host/' + room.code);
+      const pairSuffix = tvPairCode ? `?pair=${encodeURIComponent(tvPairCode)}` : '';
+      router.push('/host/' + room.code + pairSuffix);
     } catch {
       setError(t('createFail'));
       setBusy(false);
@@ -77,6 +87,21 @@ export default function LandingPage() {
           <p>{t('intro')}</p>
         </div>
         <div className="w-full min-w-0">
+          {tvPairCode && (
+            <div className="mb-3 flex items-start justify-between gap-3 rounded-xl border border-party-accent/40 bg-party-selected p-3.5 text-sm text-party-ink">
+              <div className="flex items-start gap-2.5">
+                <Tv className="mt-0.5 h-5 w-5 shrink-0 text-party-accent" aria-hidden="true" />
+                <p>{t('tvPairBanner', { code: tvPairCode })}</p>
+              </div>
+              <button
+                type="button"
+                className="shrink-0 text-xs font-medium text-party-soft hover:text-party-ink"
+                onClick={() => setTvPairCode('')}
+              >
+                {t('tvPairClear')}
+              </button>
+            </div>
+          )}
           <form className="panel space-y-3" onSubmit={e => { e.preventDefault(); void join(code); }}>
             <label htmlFor="room-code" className="block text-sm font-medium">{t('roomCodeLabel')}</label>
             <input id="room-code" autoCapitalize="characters" autoComplete="off" spellCheck={false} placeholder="JLGYZ7"
@@ -89,6 +114,9 @@ export default function LandingPage() {
             <button disabled={busy} className="secondary w-full" type="button" onClick={() => { setError(''); setCreating(true); }}>
               <Tv size={18} /> {t('create')}
             </button>
+            <Link href="/tv" className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg text-sm text-party-soft hover:bg-party-control hover:text-party-ink">
+              <Monitor size={16} /> {t('tvModeLink')}
+            </Link>
           </form>
           {recent.length > 0 && <section className="mt-6">
             <h2 className="flex items-center gap-2 text-sm text-party-soft"><History size={16} />{t('recent')}</h2>

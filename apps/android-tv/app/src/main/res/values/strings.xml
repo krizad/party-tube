@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PartyTube TV</string>
+    <string name="setup_title">ตั้งค่า PartyTube Server URL</string>
+    <string name="setup_hint">ใส่ URL หน้าเว็บ PartyTube เช่น https://your-partytube.vercel.app หรือ http://192.168.1.50:3000</string>
+    <string name="setup_url_placeholder">https://...</string>
+    <string name="connect_button">เชื่อมต่อ</string>
+    <string name="retry_button">ลองอีกครั้ง</string>
+    <string name="change_url_button">เปลี่ยน Server URL</string>
+    <string name="error_title">ไม่สามารถเชื่อมต่อ PartyTube ได้</string>
+    <string name="menu_title">PartyTube TV</string>
+    <string name="menu_pair">กลับหน้าจับคู่ทีวี (/tv)</string>
+    <string name="menu_reload">โหลดหน้าใหม่</string>
+    <string name="menu_settings">ตั้งค่า Server URL</string>
+    <string name="menu_exit">ออกจากแอป</string>
+    <string name="invalid_url">กรุณาใส่ URL ที่ขึ้นต้นด้วย http:// หรือ https://</string>
+</resources>

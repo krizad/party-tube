@@ -88,3 +88,24 @@ export interface GuestLeftPayload {
   guestCount: number;
   members?: RoomMember[];
 }
+
+export interface TvPairCodePayload {
+  code: string;
+  expiresAt: number;
+}
+
+export interface TvPairedPayload {
+  roomCode: string;
+  displayToken: string;
+  title?: string | null;
+}
+
+export interface HostPairTvPayload {
+  roomCode: string;
+  pairCode: string;
+}
+
+export interface HostPairTvAck {
+  ok: boolean;
+  error?: 'INVALID_PAIR_CODE' | 'UNAUTHORIZED_HOST' | 'ROOM_NOT_FOUND';
+}

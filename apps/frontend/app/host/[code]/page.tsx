@@ -16,7 +16,8 @@ import { PartySettings } from '@/components/PartySettings';
 import { PartyDialog } from '@/components/PartyDialog';
 import { TvController } from '@/components/TvController';
 import { SavedPlaylists } from '@/components/SavedPlaylists';
-import { QrCode, Plus, Settings, ListMusic, Monitor, Copy, Maximize, ChartColumn, Users } from 'lucide-react';
+import { QrCode, Plus, Settings, ListMusic, Monitor, Copy, Maximize, ChartColumn, Users, Tv, Loader2 } from 'lucide-react';
+import { normalizeCode, validCode } from '@/lib/party';
 import { toast } from 'sonner';
 import { useTranslation } from '@/lib/i18n';
 
@@ -26,6 +27,7 @@ export default function HostPage() {
   const searchParams = useSearchParams();
   const roomCode = ((params.code as string) || '').toUpperCase();
   const tokenFromUrl = searchParams.get('token') || '';
+  const pairFromUrl = normalizeCode(searchParams.get('pair') || '').slice(0, 6);
 
   const [hostToken, setHostToken] = useState<string | null>(null);
   const player = React.useRef<HostPlayerHandle>(null);
@@ -35,6 +37,9 @@ export default function HostPage() {
   const [showSearchModal, setShowSearchModal] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showTvLink, setShowTvLink] = useState(false);
+  const [tvPairInput, setTvPairInput] = useState('');
+  const [pairingTv, setPairingTv] = useState(false);
+  const autoPairedRef = React.useRef<string>('');
   const [showPlaylists, setShowPlaylists] = useState(false);
   const [showMembersModal, setShowMembersModal] = useState(false);
   const [remoteSeekRequest, setRemoteSeekRequest] = useState<{ time: number } | null>(null);
@@ -54,7 +59,7 @@ export default function HostPage() {
   }, []);
 
   const {
-    getRecap, setCoHost, reaction, setAutoDj, showQrOnTv, roomState, joinError,
+    getRecap, pairTv, setCoHost, reaction, setAutoDj, showQrOnTv, roomState, joinError,
     isConnected, isPlaybackOwner, playbackDevice, playbackCommand, issuedDisplayToken,
     isPlaying, currentTime, duration, controlPlayback, seekTrack,
     settings, requests, skipVote, updateSettings, decideRequest, restorePlaylist,
@@ -83,9 +88,47 @@ export default function HostPage() {
     if (!tokenFromUrl || !isConnected) return;
     try {
       localStorage.setItem('partytube_host_token_' + roomCode, tokenFromUrl);
-      window.history.replaceState(null, '', window.location.pathname);
+      const url = new URL(window.location.href);
+      url.searchParams.delete('token');
+      window.history.replaceState(null, '', url.pathname + url.search);
     } catch {}
   }, [tokenFromUrl, roomCode, isConnected]);
+
+  const submitTvPair = React.useCallback(async (rawCode: string) => {
+    const normalized = normalizeCode(rawCode).slice(0, 6);
+    if (!validCode(normalized)) {
+      toast.error(t('tvPairInvalid'));
+      return false;
+    }
+    setPairingTv(true);
+    try {
+      const result = await pairTv(normalized);
+      if (result?.ok) {
+        toast.success(t('tvPairSuccess'));
+        setTvPairInput('');
+        setShowTvLink(false);
+        return true;
+      }
+      toast.error(t('tvPairInvalid'));
+      return false;
+    } catch {
+      toast.error(t('failed'));
+      return false;
+    } finally {
+      setPairingTv(false);
+    }
+  }, [pairTv, t]);
+
+  useEffect(() => {
+    if (!isConnected || !pairFromUrl || autoPairedRef.current === pairFromUrl) return;
+    autoPairedRef.current = pairFromUrl;
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('pair');
+      window.history.replaceState(null, '', url.pathname + url.search);
+    } catch {}
+    void submitTvPair(pairFromUrl);
+  }, [isConnected, pairFromUrl, submitTvPair]);
 
   if (joinError || hostToken === '') return <><Header /><main className="max-w-md mx-auto text-center p-8">
     <p role="alert">{t(joinError === 'ROOM_NOT_FOUND' ? 'missing' : 'badHost')}</p>
@@ -233,6 +276,40 @@ export default function HostPage() {
 
       {showTvLink && tvLink && (
         <PartyDialog title={t('openTvScreen')} onClose={() => setShowTvLink(false)}>
+          <form
+            className="space-y-3 border-b border-party-line pb-4 mb-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submitTvPair(tvPairInput);
+            }}
+          >
+            <label htmlFor="tv-pair-code" className="flex items-center gap-2 text-sm font-medium text-party-ink">
+              <Tv className="h-4 w-4 text-party-accent" aria-hidden="true" />
+              {t('tvPairCodeLabel')}
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="tv-pair-code"
+                autoCapitalize="characters"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={t('tvPairCodePlaceholder')}
+                value={tvPairInput}
+                disabled={pairingTv}
+                onChange={(event) => setTvPairInput(normalizeCode(event.target.value).slice(0, 6))}
+                className="field flex-1 text-center font-mono text-lg tracking-[0.22em] uppercase"
+              />
+              <button
+                type="submit"
+                disabled={pairingTv || !validCode(tvPairInput)}
+                className="primary shrink-0"
+              >
+                {pairingTv ? <Loader2 className="h-4 w-4 animate-spin" /> : t('tvPairSubmit')}
+              </button>
+            </div>
+          </form>
+
+          <p className="mb-2 text-xs font-medium uppercase tracking-wider text-party-muted">{t('tvPairOrLink')}</p>
           <p className="mb-3 text-sm text-party-soft">{t('tvLinkHelp')}</p>
           <input readOnly value={tvLink} aria-label={t('tvScreenLink')} onFocus={(event) => event.target.select()}
             className="min-h-11 w-full rounded-lg bg-party-control px-3 text-sm text-party-ink" />
@@ -244,7 +321,7 @@ export default function HostPage() {
               } catch {
                 toast.info(t('selectTvLink'));
               }
-            }} className="primary">
+            }} className="secondary">
               <Copy className="h-4 w-4" aria-hidden="true" /> {t('copyTvLink')}
             </button>
             <a href={tvPath} target="_blank" rel="noopener noreferrer"

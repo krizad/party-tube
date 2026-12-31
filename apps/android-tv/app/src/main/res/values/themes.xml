@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.PartyTubeTV" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/party_canvas</item>
+        <item name="android:colorBackground">@color/party_canvas</item>
+        <item name="colorAccent">@color/party_accent</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+
+    <color name="party_canvas">#121212</color>
+    <color name="party_card">#1D1E1D</color>
+    <color name="party_accent">#F4BC59</color>
+    <color name="party_ink">#F5F2EA</color>
+</resources>

@@ -7,6 +7,7 @@ import {
   RoomMember,
   RoomState,
   AddQueueItemPayload,
+  HostPairTvAck,
   PartyRecap,
   ParticipantRole,
   PlaybackDevice,
@@ -315,6 +316,14 @@ export function usePartySocket({
     return data;
   }, [roomCode]);
 
+  const pairTv = useCallback(async (pairCode: string): Promise<HostPairTvAck> => {
+    const socket = socketRef.current;
+    if (!socket?.connected || !joinedRef.current) {
+      throw new Error('offline');
+    }
+    return await socket.timeout(8000).emitWithAck('host:pair_tv', { roomCode, pairCode }) as HostPairTvAck;
+  }, [roomCode]);
+
   const addToQueue = useCallback(
     (track: Omit<AddQueueItemPayload, 'roomCode'>) => {
       if (!joinedRef.current || !socketRef.current?.connected) {
@@ -424,7 +433,7 @@ export function usePartySocket({
     isConnected,
     roomState,
     me: members.find(member => member.socketId === socketId),
-    reaction, showTvQr, declined, getRecap,
+    reaction, showTvQr, declined, getRecap, pairTv,
     clearDeclined: () => setDeclined(undefined),
     sendReaction: (emoji: string) => sendRoomAction('room:reaction', { emoji }),
     showQrOnTv: () => sendRoomAction('room:show_qr', {}),

@@ -21,6 +21,9 @@ const STALL_TIMEOUT_MS = 20_000;
 
 export interface HostPlayerHandle {
   toggleFullscreen: () => void;
+  togglePlayPause: () => void;
+  play: () => void;
+  pause: () => void;
 }
 
 interface HostPlayerProps {
@@ -31,6 +34,7 @@ interface HostPlayerProps {
   onEnded: () => void;
   onSkip?: () => void;
   displayMode?: boolean;
+  kioskMode?: boolean;
   initialPlayback?: PlaybackCheckpoint;
   playbackCommand?: PlaybackCommand | null;
   onError?: (trackTitle?: string, interrupted?: boolean) => void;
@@ -51,6 +55,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   onEnded,
   onSkip,
   displayMode = false,
+  kioskMode = false,
   initialPlayback,
   playbackCommand,
   onError,
@@ -81,6 +86,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
   const lastDuration = useRef(0);
   const retryPosition = useRef<number | undefined>(undefined);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const autoplayBtnRef = useRef<HTMLButtonElement>(null);
   const [resumeAt, setResumeAt] = useState<number | null>(null);
   const [isApiReady, setIsApiReady] = useState(false);
   const [isPlayerReady, setIsPlayerReady] = useState(false);
@@ -495,7 +501,35 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
     }
   }, [expanded]);
 
-  useImperativeHandle(ref, () => ({ toggleFullscreen }), [toggleFullscreen]);
+  useEffect(() => {
+    if (autoplayBlocked) {
+      autoplayBtnRef.current?.focus();
+    }
+  }, [autoplayBlocked]);
+
+  const play = useCallback(() => {
+    const player = playerRef.current;
+    if (!player || !loadedTrackId.current) return;
+    setResumeAt(null);
+    if (playbackFailed) retryVideo();
+    else player.playVideo?.();
+  }, [playbackFailed, retryVideo]);
+
+  const pause = useCallback(() => {
+    const player = playerRef.current;
+    if (!player || !loadedTrackId.current) return;
+    paused.current = true;
+    setIsBuffering(false);
+    setCountdown(null);
+    player.pauseVideo?.();
+  }, []);
+
+  const togglePlayPause = useCallback(() => {
+    if (isPlaying) pause();
+    else play();
+  }, [isPlaying, pause, play]);
+
+  useImperativeHandle(ref, () => ({ toggleFullscreen, togglePlayPause, play, pause }), [toggleFullscreen, togglePlayPause, play, pause]);
 
   return (
     <div ref={containerRef} className={`stage min-w-0 ${expanded ? 'expanded' : ''} ${displayMode ? 'tv-stage' : ''} ${karaoke ? 'singing' : ''}`}>
@@ -510,8 +544,8 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
           }
         }}
         className={`stage-video relative flex flex-col w-full aspect-video ${
-          displayMode ? 'max-h-[calc(100dvh-5rem)]' : 'max-h-[70vh]'
-        } bg-black rounded-2xl overflow-hidden border border-party-line group transition-all duration-300`}
+          kioskMode ? 'max-h-[100dvh] rounded-none border-0' : displayMode ? 'max-h-[calc(100dvh-5rem)] rounded-2xl border border-party-line' : 'max-h-[70vh] rounded-2xl border border-party-line'
+        } bg-black overflow-hidden group transition-all duration-300`}
       >
         <div className="w-full h-full relative">
           <div className="w-full h-full">
@@ -543,7 +577,7 @@ export const HostPlayer = forwardRef<HostPlayerHandle, HostPlayerProps>(({
 
         {!playbackFailed && autoplayBlocked && currentTrack && (
           <div className="absolute inset-0 z-20 grid place-items-center bg-black/70 p-4">
-            <button type="button" onClick={() => playerRef.current?.playVideo()}
+            <button ref={autoplayBtnRef} type="button" onClick={() => playerRef.current?.playVideo()}
               className="primary">
               {t('startTvPlayback')}
             </button>

@@ -41,3 +41,11 @@ pnpm-debug.log*
 .v2c/
 .video_agent/
 .zcode/
+
+# Android TV app build artifacts
+apps/android-tv/.gradle/
+apps/android-tv/local.properties
+apps/android-tv/app/build/
+apps/android-tv/build/
+*.apk
+*.aab
