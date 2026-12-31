@@ -12,6 +12,7 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 // NEXT_PUBLIC_API_URL can never point requests at another host (SSRF guard).
 const ALLOWED_API_ORIGINS = new Set([
   'http://localhost:3001',
+  'https://partytube-api.krida.cloud',
   'https://partytube.krida.cloud',
 ]);
 
