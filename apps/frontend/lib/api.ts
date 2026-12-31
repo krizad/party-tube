@@ -13,7 +13,6 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 const ALLOWED_API_ORIGINS = new Set([
   'http://localhost:3001',
   'https://partytube-api.krida.cloud',
-  'https://partytube.krida.cloud',
 ]);
 
 function apiUrl(path: string): string {
