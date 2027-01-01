@@ -296,7 +296,7 @@ export default function HostPage() {
             onShuffle={!isConnected || settings.fairQueue ? undefined : shuffleQueue}
             onClear={isConnected ? clearQueue : undefined}
             onRequeue={(item) => {
-              addToQueue({
+              return addToQueue({
                 videoId: item.videoId,
                 title: item.title,
                 thumbnailUrl: item.thumbnailUrl,

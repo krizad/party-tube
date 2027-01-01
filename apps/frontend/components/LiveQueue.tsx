@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { QueueItem } from '@partytube/shared-types';
 import {
   DndContext,
@@ -23,6 +23,7 @@ import {
   ArrowUp,
   ArrowUpToLine,
   ArrowDown,
+  Check,
   GripVertical,
   MoreHorizontal,
   Shuffle,
@@ -53,7 +54,7 @@ interface Props {
   onReorder?: (from: number, to: number) => void;
   onShuffle?: () => void;
   onClear?: () => void;
-  onRequeue?: (song: QueueItem) => void;
+  onRequeue?: (song: QueueItem) => boolean | void;
   onSearch?: () => void;
 }
 
@@ -66,7 +67,8 @@ interface RowProps {
   canEdit: boolean;
   draggable: boolean;
   blocked?: boolean;
-  onRequeue?: (song: QueueItem) => void;
+  requeued?: boolean;
+  onRequeue?: (song: QueueItem) => boolean | void;
   onSelect: (id: string) => void;
 }
 
@@ -79,6 +81,7 @@ function SortableQueueRow({
   canEdit,
   draggable,
   blocked,
+  requeued,
   onRequeue,
   onSelect,
 }: RowProps) {
@@ -128,12 +131,12 @@ function SortableQueueRow({
       {past ? (
         <button
           className="icon-btn"
-          disabled={blocked}
+          disabled={blocked || requeued}
           onClick={() => onRequeue?.(item)}
-          aria-label={t('requeueBtn') + ' ' + item.title}
-          title={t('requeueBtn')}
+          aria-label={t(requeued ? 'addedToQueue' : 'requeueBtn') + ' ' + item.title}
+          title={t(requeued ? 'addedToQueue' : 'requeueBtn')}
         >
-          <RotateCcw size={18} />
+          {requeued ? <Check size={18} className="text-party-accent" /> : <RotateCcw size={18} />}
         </button>
       ) : (
         canEdit && (
@@ -172,6 +175,39 @@ export function LiveQueue({
   const [past, setPast] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [selected, select] = useState('');
+  const [recentlyRequeued, setRecentlyRequeued] = useState<Set<string>>(() => new Set());
+  const requeueTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+  useEffect(() => {
+    const timers = requeueTimersRef.current;
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
+
+  const handleRequeue = (item: QueueItem) => {
+    if (blocked || recentlyRequeued.has(item.id)) return;
+    const added = onRequeue?.(item);
+    if (added === false) return;
+    setRecentlyRequeued((prev) => {
+      const next = new Set(prev);
+      next.add(item.id);
+      return next;
+    });
+    const prevTimer = requeueTimersRef.current.get(item.id);
+    if (prevTimer) clearTimeout(prevTimer);
+    const timer = setTimeout(() => {
+      requeueTimersRef.current.delete(item.id);
+      setRecentlyRequeued((prev) => {
+        if (!prev.has(item.id)) return prev;
+        const next = new Set(prev);
+        next.delete(item.id);
+        return next;
+      });
+    }, 2500);
+    requeueTimersRef.current.set(item.id, timer);
+  };
   const index = queue.findIndex((item) => item.id === selected);
   const song = queue[index];
   const owns = (item: QueueItem) => !!requesterId && item.requesterId === requesterId;
@@ -308,7 +344,8 @@ export function LiveQueue({
                   canEdit={canEdit(item)}
                   draggable={canDrag}
                   blocked={blocked}
-                  onRequeue={onRequeue}
+                  requeued={recentlyRequeued.has(item.id)}
+                  onRequeue={handleRequeue}
                   onSelect={select}
                 />
               );

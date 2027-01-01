@@ -51,8 +51,8 @@ interface SearchBarProps {
     channelTitle: string;
     durationSeconds: number;
     singer?: string;
-  }) => void;
-  onQueuePlaylist?: (tracks: Omit<AddQueueItemPayload, 'roomCode'>[]) => void;
+  }) => boolean | void;
+  onQueuePlaylist?: (tracks: Omit<AddQueueItemPayload, 'roomCode'>[]) => boolean | void;
 }
 
 export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, onQueuePlaylist, karaoke, focusOnOpen, defaultSinger, needsApproval, unavailableVideos, requested, playing, blocked, playlistBlocked, firstSong }) => {
@@ -82,9 +82,30 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, onQueuePlaylist
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
   const [isUrl, setIsUrl] = useState(false);
+  const [recentlyAdded, setRecentlyAdded] = useState<Set<string>>(() => new Set());
+  const addedTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const [playlistQueued, setPlaylistQueued] = useState(false);
+  const playlistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const hasQueuePlaylist = Boolean(onQueuePlaylist);
+
+  useEffect(() => {
+    const timers = addedTimersRef.current;
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+      if (playlistTimerRef.current) clearTimeout(playlistTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (playlistTimerRef.current) {
+      clearTimeout(playlistTimerRef.current);
+      playlistTimerRef.current = null;
+    }
+    setPlaylistQueued(false);
+  }, [detectedPlaylist?.playlistId]);
 
   const checkIsUrl = (text: string) => {
     return text.includes('youtube.com') || text.includes('youtu.be');
@@ -197,7 +218,8 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, onQueuePlaylist
   }
 
   const handleAdd = (video: SearchResultItem) => {
-    onAddSong({
+    if (blocked || recentlyAdded.has(video.videoId)) return;
+    const added = onAddSong({
       videoId: video.videoId,
       title: video.title,
       thumbnailUrl: video.thumbnailUrl,
@@ -205,6 +227,24 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, onQueuePlaylist
       durationSeconds: video.durationSeconds,
       singer: karaoke ? singerName.trim() || undefined : undefined,
     });
+    if (added === false) return;
+    setRecentlyAdded((prev) => {
+      const next = new Set(prev);
+      next.add(video.videoId);
+      return next;
+    });
+    const prevTimer = addedTimersRef.current.get(video.videoId);
+    if (prevTimer) clearTimeout(prevTimer);
+    const timer = setTimeout(() => {
+      addedTimersRef.current.delete(video.videoId);
+      setRecentlyAdded((prev) => {
+        if (!prev.has(video.videoId)) return prev;
+        const next = new Set(prev);
+        next.delete(video.videoId);
+        return next;
+      });
+    }, 2500);
+    addedTimersRef.current.set(video.videoId, timer);
   };
 
   return (
@@ -316,9 +356,10 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, onQueuePlaylist
             </div>
             <button
               type="button"
-              disabled={!canQueueAll}
-              onClick={() =>
-                onQueuePlaylist(
+              disabled={!canQueueAll || playlistQueued}
+              onClick={() => {
+                if (!canQueueAll || playlistQueued) return;
+                const queued = onQueuePlaylist(
                   queueable.slice(0, 100).map((video) => ({
                     videoId: video.videoId,
                     title: video.title,
@@ -328,12 +369,28 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, onQueuePlaylist
                     addedBy: defaultSinger || 'Host (TV)',
                     singer: karaoke ? singerName.trim() || undefined : undefined,
                   })),
-                )
-              }
+                );
+                if (queued === false) return;
+                setPlaylistQueued(true);
+                if (playlistTimerRef.current) clearTimeout(playlistTimerRef.current);
+                playlistTimerRef.current = setTimeout(() => {
+                  playlistTimerRef.current = null;
+                  setPlaylistQueued(false);
+                }, 2500);
+              }}
               className="primary w-full"
             >
-              <Play className="h-4 w-4" aria-hidden="true" />
-              {t(needsApproval ? 'playlistRequestAll' : 'playlistPlayAll', { count: queueable.length })}
+              {playlistQueued ? (
+                <>
+                  <Check className="h-4 w-4" aria-hidden="true" />
+                  {t(needsApproval ? 'waiting' : 'addedToQueue')}
+                </>
+              ) : (
+                <>
+                  <Play className="h-4 w-4" aria-hidden="true" />
+                  {t(needsApproval ? 'playlistRequestAll' : 'playlistPlayAll', { count: queueable.length })}
+                </>
+              )}
             </button>
           </div>
         );
@@ -373,8 +430,15 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onAddSong, onQueuePlaylist
         <div className="song-results">
           {visible.map(video => {
             const saved = favorites.some(item => item.videoId === video.videoId);
-            const status = requested?.has(video.videoId) ? 'waiting' : unavailableVideos?.has(video.videoId)
-              ? 'alreadyQueued' : video.videoId === playing ? 'nowPlaying' : undefined;
+            const status = requested?.has(video.videoId)
+              ? 'waiting'
+              : unavailableVideos?.has(video.videoId)
+                ? 'alreadyQueued'
+                : video.videoId === playing
+                  ? 'nowPlaying'
+                  : recentlyAdded.has(video.videoId)
+                    ? (needsApproval ? 'waiting' : 'addedToQueue')
+                    : undefined;
             return <div key={video.videoId} className="result">
               <div className="artwork">
                 {video.thumbnailUrl ? <Image src={video.thumbnailUrl} alt="" fill className="object-cover" unoptimized /> : <Music2 size={19} />}

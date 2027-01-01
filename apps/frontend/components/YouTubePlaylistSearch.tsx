@@ -42,8 +42,8 @@ interface YouTubePlaylistSearchProps {
     channelTitle: string;
     durationSeconds: number;
     singer?: string;
-  }) => void;
-  onQueuePlaylist?: (tracks: Omit<AddQueueItemPayload, 'roomCode'>[]) => void;
+  }) => boolean | void;
+  onQueuePlaylist?: (tracks: Omit<AddQueueItemPayload, 'roomCode'>[]) => boolean | void;
   onStartAutoDj?: (name: string, tracks: Omit<AddQueueItemPayload, 'roomCode'>[]) => void;
 }
 
@@ -79,6 +79,10 @@ export function YouTubePlaylistSearch({
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState(false);
   const [quickAddingId, setQuickAddingId] = useState<string | null>(null);
+  const [recentlyAdded, setRecentlyAdded] = useState<Set<string>>(() => new Set());
+  const addedTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const [playlistQueued, setPlaylistQueued] = useState(false);
+  const playlistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
@@ -146,9 +150,53 @@ export function YouTubePlaylistSearch({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, retry]);
 
-  useEffect(() => () => {
-    detailAbortRef.current?.abort();
+  useEffect(() => {
+    const timers = addedTimersRef.current;
+    return () => {
+      detailAbortRef.current?.abort();
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+      if (playlistTimerRef.current) clearTimeout(playlistTimerRef.current);
+    };
   }, []);
+
+  useEffect(() => {
+    if (playlistTimerRef.current) {
+      clearTimeout(playlistTimerRef.current);
+      playlistTimerRef.current = null;
+    }
+    setPlaylistQueued(false);
+  }, [selected?.playlistId]);
+
+  const handleAddSong = (video: SearchResultItem) => {
+    if (blocked || recentlyAdded.has(video.videoId)) return;
+    const added = onAddSong({
+      videoId: video.videoId,
+      title: video.title,
+      thumbnailUrl: video.thumbnailUrl,
+      channelTitle: video.channelTitle,
+      durationSeconds: video.durationSeconds,
+      singer: karaoke ? defaultSinger?.trim() || undefined : undefined,
+    });
+    if (added === false) return;
+    setRecentlyAdded((prev) => {
+      const next = new Set(prev);
+      next.add(video.videoId);
+      return next;
+    });
+    const prevTimer = addedTimersRef.current.get(video.videoId);
+    if (prevTimer) clearTimeout(prevTimer);
+    const timer = setTimeout(() => {
+      addedTimersRef.current.delete(video.videoId);
+      setRecentlyAdded((prev) => {
+        if (!prev.has(video.videoId)) return prev;
+        const next = new Set(prev);
+        next.delete(video.videoId);
+        return next;
+      });
+    }, 2500);
+    addedTimersRef.current.set(video.videoId, timer);
+  };
 
   const toQueueTracks = (videos: SearchResultItem[]): Omit<AddQueueItemPayload, 'roomCode'>[] =>
     videos.slice(0, 100).map((video) => ({
@@ -235,12 +283,31 @@ export function YouTubePlaylistSearch({
             {onQueuePlaylist && (
               <button
                 type="button"
-                disabled={!canQueuePlaylist || queueableVideos.length === 0}
-                onClick={() => onQueuePlaylist(toQueueTracks(queueableVideos))}
+                disabled={!canQueuePlaylist || queueableVideos.length === 0 || playlistQueued}
+                onClick={() => {
+                  if (!canQueuePlaylist || queueableVideos.length === 0 || playlistQueued) return;
+                  const queued = onQueuePlaylist(toQueueTracks(queueableVideos));
+                  if (queued === false) return;
+                  setPlaylistQueued(true);
+                  if (playlistTimerRef.current) clearTimeout(playlistTimerRef.current);
+                  playlistTimerRef.current = setTimeout(() => {
+                    playlistTimerRef.current = null;
+                    setPlaylistQueued(false);
+                  }, 2500);
+                }}
                 className="primary flex-1"
               >
-                <Play className="h-4 w-4" aria-hidden="true" />
-                {t(needsApproval && !isHost ? 'playlistRequestAll' : 'playlistPlayAll', { count: queueableVideos.length })}
+                {playlistQueued ? (
+                  <>
+                    <Check className="h-4 w-4" aria-hidden="true" />
+                    {t(needsApproval && !isHost ? 'waiting' : 'addedToQueue')}
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-4 w-4" aria-hidden="true" />
+                    {t(needsApproval && !isHost ? 'playlistRequestAll' : 'playlistPlayAll', { count: queueableVideos.length })}
+                  </>
+                )}
               </button>
             )}
             {isHost && onStartAutoDj && (
@@ -275,7 +342,9 @@ export function YouTubePlaylistSearch({
                   ? 'alreadyQueued'
                   : video.videoId === playing
                     ? 'nowPlaying'
-                    : undefined;
+                    : recentlyAdded.has(video.videoId)
+                      ? (needsApproval && !isHost ? 'waiting' : 'addedToQueue')
+                      : undefined;
               return (
                 <div key={video.videoId} className="result">
                   <div className="artwork">
@@ -295,16 +364,7 @@ export function YouTubePlaylistSearch({
                       type="button"
                       className={status ? 'secondary song-status' : 'secondary'}
                       disabled={Boolean(status || blocked)}
-                      onClick={() =>
-                        onAddSong({
-                          videoId: video.videoId,
-                          title: video.title,
-                          thumbnailUrl: video.thumbnailUrl,
-                          channelTitle: video.channelTitle,
-                          durationSeconds: video.durationSeconds,
-                          singer: karaoke ? defaultSinger?.trim() || undefined : undefined,
-                        })
-                      }
+                      onClick={() => handleAddSong(video)}
                     >
                       {status ? <Check size={15} /> : <Plus size={16} className="text-party-accent" />}
                       {t(status ?? (needsApproval ? 'requestSong' : 'add'))}
